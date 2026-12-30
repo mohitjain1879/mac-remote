@@ -9,10 +9,11 @@ import { PairForm } from "@/components/PairForm";
 import { Text } from "@/components/ui/Text";
 import { readable } from "@/lib/layout";
 import { getStatus, loadPairing, MacError, type MacFailure, type Pairing, savePairing, sendAction } from "@/lib/mac";
-import { type Action, type MacStatus, predict } from "@/lib/remote";
+import { type Action, actionForKey, type MacStatus, predict } from "@/lib/remote";
 import { symbolProps } from "@/lib/symbols";
 import { space, useThemeColors } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { useVolumeKeys } from "@/lib/volumeKeys";
 
 const POLL_MS = 3000;
 
@@ -87,6 +88,9 @@ export default function RemoteScreen() {
     if (status) setStatus(predict(status, action));
     run(pairing, action);
   }
+
+  // The phone's own volume buttons work the Mac's volume while the remote is showing.
+  useVolumeKeys(!!pairing && !editing, (key) => press(actionForKey(key)));
 
   function retry() {
     if (!pairing) return;

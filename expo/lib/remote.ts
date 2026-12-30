@@ -15,6 +15,16 @@ export type MacStatus = {
   brightness: number | null;
 };
 
+/** The phone's own volume buttons. */
+export type VolumeKey = "up" | "down";
+/** While a phone volume button is held, the Mac moves one step at most this often. */
+export const HOLD_REPEAT_MS = 150;
+
+/** A phone volume button does the same as the matching key on screen. */
+export function actionForKey(key: VolumeKey): Action {
+  return key === "up" ? "volume/up" : "volume/down";
+}
+
 export type Action = "volume/up" | "volume/down" | "volume/mute" | "brightness/up" | "brightness/down";
 
 /** Turns what a person types ("192.168.1.20", "Mohits-MacBook.local:8765/") into the helper's base URL, or null. */

@@ -30,6 +30,7 @@
     "plugins": [
       "./plugins/lovable-android-min-sdk",
       "./plugins/allow-local-network",
+      "./plugins/phone-volume-keys",
       "expo-router",
       "expo-asset",
       "expo-status-bar",

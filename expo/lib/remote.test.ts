@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { litSegments, normalizeAddress, normalizeCode, predict, type MacStatus } from "./remote";
+import { actionForKey, litSegments, normalizeAddress, normalizeCode, predict, type MacStatus } from "./remote";
 
 const base: MacStatus = { name: "Mac", volume: 50, muted: false, brightness: 50 };
 
@@ -57,4 +57,9 @@ test("the meter lights at least one square above zero", () => {
   expect(litSegments(1)).toBe(1);
   expect(litSegments(50)).toBe(8);
   expect(litSegments(100)).toBe(16);
+});
+
+test("the phone's volume buttons do the same as the on-screen volume keys", () => {
+  expect(actionForKey("up")).toBe("volume/up");
+  expect(actionForKey("down")).toBe("volume/down");
 });
