@@ -10,4 +10,5 @@
 - [x] Bluetooth switch between the touchpad and Settings icons; helper v7 saved in Files.
 - [x] Bluetooth switch now reports what macOS answered, re-checks before failing, and the Mac message dismisses itself; helper v8 saved in Files.
 - [x] Bluetooth switching moved into a small "Mac Remote" app so the Mac asks for Bluetooth access; helper v9 saved in Files.
-- [ ] Bluetooth switch on the real Mac — waits on the user installing helper v9 and answering the Bluetooth question.
+- [x] Bluetooth state is now read through the "Mac Remote" app too (python3 always saw "off", so every tap asked for "on"); helper v10 saved in Files.
+- [ ] Bluetooth switch on the real Mac — waits on the user installing helper v10.

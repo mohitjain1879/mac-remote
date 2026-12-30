@@ -82,6 +82,8 @@ bash ~/Downloads/mac-remote-helper/uninstall.sh
   Bluetooth, and python3 started at login cannot be listed. So `install.sh` builds a tiny app,
   `~/.mac-remote/Mac Remote.app` (from `bluetooth.m`, with the compiler in Apple's Command Line Tools),
   and the Mac asks once whether "Mac Remote" may use Bluetooth; choose Allow.
+- The helper also asks that app whether Bluetooth is on, about every ten seconds while the phone app is
+  open: python3 has no Bluetooth access, so macOS always tells it "off".
 - If a tap does nothing, a short message appears on the Mac and `~/.mac-remote/helper.log` gets a line
   starting with "bluetooth:" saying what was asked, what macOS answered, and what the state ended up
   being. If macOS kept Bluetooth as it was, switch Mac Remote on under System Settings > Privacy &

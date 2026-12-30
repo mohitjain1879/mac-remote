@@ -383,6 +383,9 @@ pointer = Pointer()
 
 BLUETOOTH_CACHE_SECONDS = 4
 BLUETOOTH_RETRY_SECONDS = 60
+# Reading through Mac Remote.app opens the app, so it is asked less often and never on the request thread.
+BLUETOOTH_APP_CACHE_SECONDS = 10
+BLUETOOTH_FIRST_READ_SECONDS = 1.5
 
 
 BLUETOOTH_SET_WAIT_SECONDS = 4.0
@@ -414,8 +417,9 @@ def bluetooth_app(mode):
             pass
     if len(parts) != 2 or parts[0] not in ("0", "1"):
         raise RuntimeError("Mac Remote's Bluetooth switch did not answer")
-    print(f"bluetooth: asked for {mode}; state is now {'on' if parts[0] == '1' else 'off'}, "
-          f"access {parts[1]}", file=sys.stderr, flush=True)
+    if mode != "ask" or parts[1] != "allowed":  # plain reads would fill the log
+        print(f"bluetooth: asked for {mode}; state is now {'on' if parts[0] == '1' else 'off'}, "
+              f"access {parts[1]}", file=sys.stderr, flush=True)
     return parts[0] == "1", parts[1]
 
 
@@ -462,11 +466,17 @@ def bluetooth_child(want):
 
 
 class Bluetooth:
+    """The Mac's Bluetooth state. With Mac Remote.app installed, both reading and switching go
+    through it: python3 has no Bluetooth access of its own, so macOS tells it "off" whatever the
+    real state is. Without the app, the python child process is the only way left."""
+
     def __init__(self):
         self.value = None
         self.checked = 0.0
         self.failed_until = 0.0
         self.switching = threading.Lock()
+        self.refreshing = threading.Lock()
+        self.generation = 0  # bumped by every switch, so an older background read cannot overwrite it
 
     def run(self, arg):
         result = subprocess.run([sys.executable, os.path.abspath(__file__), "--bluetooth", arg],
@@ -477,11 +487,39 @@ class Bluetooth:
                                else f"macOS did not allow Bluetooth access (exit {result.returncode})")
         return out == "1"
 
+    def has_app(self):
+        return os.path.isdir(BLUETOOTH_APP)
+
+    def refresh(self, generation):
+        """Asks Mac Remote.app for the state, off the request thread: opening an app takes a moment."""
+        try:
+            answer = bluetooth_app("ask")
+            value = answer[0] if answer and answer[1] == "allowed" else None
+        except Exception as error:
+            value = None
+            print(f"could not read Bluetooth: {error}", file=sys.stderr, flush=True)
+        finally:
+            self.refreshing.release()
+        if generation != self.generation:
+            return
+        self.value = value
+        self.checked = time.time()
+        if value is None:
+            self.failed_until = self.checked + BLUETOOTH_RETRY_SECONDS
+
     def read(self):
         """True or False, or None when macOS will not say. Remembered briefly so status stays quick."""
         now = time.time()
         if now < self.failed_until:
             return None
+        if self.has_app():
+            if now - self.checked >= BLUETOOTH_APP_CACHE_SECONDS and self.refreshing.acquire(blocking=False):
+                first = self.checked == 0.0
+                thread = threading.Thread(target=self.refresh, args=(self.generation,), daemon=True)
+                thread.start()
+                if first:
+                    thread.join(BLUETOOTH_FIRST_READ_SECONDS)
+            return self.value
         if now - self.checked < BLUETOOTH_CACHE_SECONDS:
             return self.value
         try:
@@ -497,44 +535,59 @@ class Bluetooth:
         if not self.switching.acquire(blocking=False):
             raise RuntimeError("Bluetooth is still switching; answer any question on the Mac first")
         try:
-            self.switch()
+            self.generation += 1
+            self.failed_until = 0.0
+            if self.has_app():
+                self.switch_with_app()
+            else:
+                self.switch_without_app()
         finally:
             self.switching.release()
 
-    def switch(self):
-        self.failed_until = 0.0
+    def refuse(self, access, kept=""):
+        if access == "unanswered":
+            raise RuntimeError(kept + "Click Allow on the Mac when it asks whether Mac Remote may "
+                                      "use Bluetooth, then tap again.")
+        subprocess.run(["/usr/bin/open", BLUETOOTH_SETTINGS], capture_output=True, timeout=8)
+        raise RuntimeError(kept + "Switch Mac Remote on under System Settings > Privacy & Security "
+                                  "> Bluetooth, then tap again.")
+
+    def switch_with_app(self):
+        # The state to flip comes from the app too; python3's own answer is not to be trusted.
+        current, access = bluetooth_app("ask")
+        if access != "allowed":
+            self.value, self.checked = None, 0.0
+            self.refuse(access)
+        want = not current
+        self.value, access = bluetooth_app("on" if want else "off")
+        if self.value != want:
+            # macOS can report the change a moment after the switch, so ask once more before
+            # telling the user it did not happen.
+            self.value, access = bluetooth_app("ask")
+        self.checked = time.time()
+        if self.value != want:
+            kept = (f"macOS kept Bluetooth {'on' if self.value else 'off'} when asked to switch it "
+                    f"{'on' if want else 'off'}. ")
+            if access != "allowed":
+                self.refuse(access, kept)
+            raise RuntimeError(kept + "Mac Remote is allowed under System Settings > Privacy & Security "
+                                      "> Bluetooth, so macOS refused for another reason.")
+
+    def switch_without_app(self):
         self.checked = 0.0
         current = self.read()
         if current is None:
             raise RuntimeError("Bluetooth could not be read on this Mac")
         want = not current
-        answer = bluetooth_app("on" if want else "off")
-        access = None
-        if answer is None:
-            self.value = self.run("on" if want else "off")
-        else:
-            self.value, access = answer
+        self.value = self.run("on" if want else "off")
         self.checked = time.time()
         if self.value != want:
-            # macOS can report the change a moment after the switch, so ask once more before
-            # telling the user it did not happen.
             self.value = self.run("read")
             self.checked = time.time()
         if self.value != want:
-            kept = (f"macOS kept Bluetooth {'on' if self.value else 'off'} when asked to switch it "
-                    f"{'on' if want else 'off'}. ")
-            if access == "unanswered":
-                raise RuntimeError(kept + "Click Allow on the Mac when it asks whether Mac Remote may "
-                                          "use Bluetooth, then tap again.")
-            if access == "denied":
-                subprocess.run(["/usr/bin/open", BLUETOOTH_SETTINGS], capture_output=True, timeout=8)
-                raise RuntimeError(kept + "Switch Mac Remote on under System Settings > Privacy & Security "
-                                          "> Bluetooth, then tap again.")
-            if answer is None:
-                raise RuntimeError(kept + "Run install.sh again so the Mac can ask for Bluetooth access "
-                                          "(System Settings > Privacy & Security > Bluetooth).")
-            raise RuntimeError(kept + "Mac Remote is allowed under System Settings > Privacy & Security "
-                                      "> Bluetooth, so macOS refused for another reason.")
+            raise RuntimeError(f"macOS kept Bluetooth {'on' if self.value else 'off'} when asked to switch it "
+                               f"{'on' if want else 'off'}. Run install.sh again so the Mac can ask for "
+                               "Bluetooth access (System Settings > Privacy & Security > Bluetooth).")
 
 
 bluetooth = Bluetooth()
