@@ -19,6 +19,8 @@ export type MacStatus = {
   pointer?: boolean;
   /** Present on helpers that can type and zoom. */
   keyboard?: boolean;
+  /** Whether the Mac's Bluetooth is on; null when macOS will not say, missing on older helpers. */
+  bluetooth?: boolean | null;
 };
 
 /** The phone's own volume buttons. */
@@ -41,7 +43,8 @@ export type Action =
   | "media/rewind"
   | "media/playpause"
   | "media/forward"
-  | "media/fullscreen";
+  | "media/fullscreen"
+  | "bluetooth/toggle";
 
 /** Turns what a person types ("192.168.1.20", "Mohits-MacBook.local:8765/") into the helper's base URL, or null. */
 export function normalizeAddress(input: string): string | null {
@@ -80,6 +83,8 @@ export function predict(status: MacStatus, action: Action): MacStatus {
       return status.brightness === null
         ? status
         : { ...status, brightness: clamp(Math.round(status.brightness - 100 / SEGMENTS)) };
+    case "bluetooth/toggle":
+      return typeof status.bluetooth === "boolean" ? { ...status, bluetooth: !status.bluetooth } : status;
     default:
       // Media keys change nothing the phone shows.
       return status;

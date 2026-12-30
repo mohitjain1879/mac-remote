@@ -27,6 +27,8 @@ export const palette = {
     destructiveForeground: "#1a0504",
     border: "#36363c",
     input: "#2c2c31",
+    // The Bluetooth switch while the Mac's Bluetooth is on.
+    bluetooth: "#3b9dff",
   },
   dark: {
     background: "#1d1d20",
@@ -43,6 +45,8 @@ export const palette = {
     destructiveForeground: "#1a0504",
     border: "#36363c",
     input: "#2c2c31",
+    // The Bluetooth switch while the Mac's Bluetooth is on.
+    bluetooth: "#3b9dff",
   },
 } as const;
 

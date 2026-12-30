@@ -191,6 +191,21 @@ export default function RemoteScreen() {
                 <SymbolView {...symbolProps("computermouse", { android: "touchpad_mouse" })} size={24} tintColor={colors.mutedForeground} />
               </Pressable>
               <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel="Mac Bluetooth"
+                accessibilityState={{ checked: status?.bluetooth === true }}
+                aria-checked={status?.bluetooth === true}
+                testID="bluetooth-toggle"
+                onPress={() => press("bluetooth/toggle")}
+                className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
+              >
+                <SymbolView
+                  {...symbolProps("dot.radiowaves.left.and.right", { android: "bluetooth" })}
+                  size={24}
+                  tintColor={status?.bluetooth === true ? colors.bluetooth : colors.mutedForeground}
+                />
+              </Pressable>
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Change Mac"
                 onPress={() => setEditing(true)}

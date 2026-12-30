@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen
-brightness, press media keys, move and click the cursor, zoom, and type from the phone.
+brightness, switch Bluetooth on and off, press media keys, move and click the cursor, zoom, and type from the phone.
 
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
@@ -374,6 +374,73 @@ class Pointer:
 pointer = Pointer()
 
 
+# ---- Bluetooth ----------------------------------------------------------
+
+BLUETOOTH_CACHE_SECONDS = 4
+BLUETOOTH_RETRY_SECONDS = 60
+
+
+def bluetooth_child(want):
+    """Runs in a separate process (see Bluetooth.run): reads or sets the Mac's Bluetooth power and
+    prints 1 or 0. Kept out of the server so that macOS refusing Bluetooth access cannot stop the helper."""
+    lib = ctypes.CDLL("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth")
+    lib.IOBluetoothPreferenceGetControllerPowerState.restype = ctypes.c_int
+    lib.IOBluetoothPreferenceSetControllerPowerState.argtypes = [ctypes.c_int]
+    if want is not None:
+        lib.IOBluetoothPreferenceSetControllerPowerState(1 if want else 0)
+        deadline = time.time() + 1.5  # the switch takes a moment to take effect
+        while time.time() < deadline and bool(lib.IOBluetoothPreferenceGetControllerPowerState()) != want:
+            time.sleep(0.1)
+    print(1 if lib.IOBluetoothPreferenceGetControllerPowerState() else 0)
+
+
+class Bluetooth:
+    def __init__(self):
+        self.value = None
+        self.checked = 0.0
+        self.failed_until = 0.0
+
+    def run(self, arg):
+        result = subprocess.run([sys.executable, os.path.abspath(__file__), "--bluetooth", arg],
+                                capture_output=True, text=True, timeout=5)
+        out = result.stdout.strip()
+        if result.returncode != 0 or out not in ("0", "1"):
+            raise RuntimeError(result.stderr.strip().splitlines()[-1] if result.stderr.strip()
+                               else f"macOS did not allow Bluetooth access (exit {result.returncode})")
+        return out == "1"
+
+    def read(self):
+        """True or False, or None when macOS will not say. Remembered briefly so status stays quick."""
+        now = time.time()
+        if now < self.failed_until:
+            return None
+        if now - self.checked < BLUETOOTH_CACHE_SECONDS:
+            return self.value
+        try:
+            self.value = self.run("read")
+            self.checked = now
+        except Exception as error:
+            self.value = None
+            self.failed_until = now + BLUETOOTH_RETRY_SECONDS
+            print(f"could not read Bluetooth: {error}", file=sys.stderr, flush=True)
+        return self.value
+
+    def toggle(self):
+        self.failed_until = 0.0
+        self.checked = 0.0
+        current = self.read()
+        if current is None:
+            raise RuntimeError("Bluetooth could not be read on this Mac")
+        want = not current
+        self.value = self.run("on" if want else "off")
+        self.checked = time.time()
+        if self.value != want:
+            raise RuntimeError(f"macOS did not switch Bluetooth {'on' if want else 'off'}")
+
+
+bluetooth = Bluetooth()
+
+
 def test_media():
     """Exercise the Mac's key path directly, without a phone or network request."""
     print("Mac Remote media-key test")
@@ -393,7 +460,7 @@ def test_media():
 def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
-            "keys": keys.allowed(), "pointer": True, "keyboard": True}
+            "keys": keys.allowed(), "pointer": True, "keyboard": True, "bluetooth": bluetooth.read()}
 
 
 ACTIONS = {
@@ -405,6 +472,7 @@ ACTIONS = {
     "/media/rewind": lambda: keys.press(MEDIA_KEYS["rewind"]),
     "/media/playpause": lambda: keys.press(MEDIA_KEYS["playpause"]),
     "/media/forward": lambda: keys.press(MEDIA_KEYS["forward"]),
+    "/bluetooth/toggle": lambda: bluetooth.toggle(),
 }
 
 
@@ -504,12 +572,16 @@ class Handler(BaseHTTPRequestHandler):
                     print(f"media {self.path}: event posted to macOS", flush=True)
             except Exception as error:  # keep serving; the phone shows the unchanged level
                 print(f"action {self.path} failed: {error}", file=sys.stderr, flush=True)
-                if is_media:
+                if is_media or self.path.startswith("/bluetooth/"):
                     notify_media_failure(str(error))
             self.reply(200, status())
 
 
 def main():
+    if "--bluetooth" in sys.argv:
+        arg = sys.argv[sys.argv.index("--bluetooth") + 1:][:1]
+        bluetooth_child({"on": True, "off": False}.get(arg[0] if arg else "read"))
+        return
     if "--test-media" in sys.argv:
         test_media()
         return

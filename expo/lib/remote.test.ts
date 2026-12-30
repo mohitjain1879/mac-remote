@@ -69,3 +69,14 @@ test("media keys leave the shown levels alone", () => {
     expect(predict(base, action)).toEqual(base);
   }
 });
+
+describe("bluetooth toggle", () => {
+  test("a tap flips on to off and off to on", () => {
+    expect(predict({ ...base, bluetooth: true }, "bluetooth/toggle").bluetooth).toBe(false);
+    expect(predict({ ...base, bluetooth: false }, "bluetooth/toggle").bluetooth).toBe(true);
+  });
+  test("an unknown state stays unknown", () => {
+    expect(predict({ ...base, bluetooth: null }, "bluetooth/toggle").bluetooth).toBeNull();
+    expect(predict(base, "bluetooth/toggle").bluetooth).toBeUndefined();
+  });
+});

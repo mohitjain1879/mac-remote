@@ -78,4 +78,43 @@ class PointerTests(unittest.TestCase):
         finally:
             server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
 
+
+class BluetoothTests(unittest.TestCase):
+    def test_toggle_flips_the_current_state_and_status_reports_it(self):
+        b = m.Bluetooth()
+        calls = []
+        state = {"on": True}
+        def run(arg):
+            calls.append(arg)
+            if arg != "read": state["on"] = arg == "on"
+            return state["on"]
+        with patch.object(b, "run", side_effect=run):
+            self.assertIs(b.read(), True)
+            b.toggle(); self.assertEqual(calls[-1], "off"); self.assertIs(b.read(), False)
+            b.toggle(); self.assertEqual(calls[-1], "on"); self.assertIs(b.read(), True)
+
+    def test_refused_access_reads_as_unknown_without_retrying_every_poll(self):
+        b = m.Bluetooth()
+        with patch.object(b, "run", side_effect=RuntimeError("refused")) as run:
+            self.assertIsNone(b.read()); self.assertIsNone(b.read())
+            self.assertEqual(run.call_count, 1)
+            with self.assertRaises(RuntimeError): b.toggle()
+
+    def test_http_toggle_needs_the_code_and_answers_with_status(self):
+        server = m.ThreadingHTTPServer(("127.0.0.1", 0), m.Handler)
+        server.code = "1234"
+        thread = threading.Thread(target=server.serve_forever); thread.start()
+        def request(code):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+            conn.request("POST", "/bluetooth/toggle", None, {"X-Pair-Code": code})
+            response = conn.getresponse(); result = (response.status, json.loads(response.read())); conn.close(); return result
+        try:
+            with patch.object(m.bluetooth, "toggle") as toggle, patch.object(m.bluetooth, "read", return_value=False), \
+                 patch.object(m, "read_volume", return_value=(50, False)), patch.object(m, "computer_name", return_value="Mac"):
+                self.assertEqual(request("0000")[0], 401); toggle.assert_not_called()
+                code, body = request("1234")
+                self.assertEqual(code, 200); toggle.assert_called_once(); self.assertIs(body["bluetooth"], False)
+        finally:
+            server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
+
 if __name__ == "__main__": unittest.main()

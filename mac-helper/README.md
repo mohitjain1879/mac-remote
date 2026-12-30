@@ -73,3 +73,11 @@ Your existing code and start-at-login setup stay the same.
 ```
 bash ~/Downloads/mac-remote-helper/uninstall.sh
 ```
+
+## Bluetooth
+
+- The Bluetooth icon between the touchpad and Settings icons is blue while the Mac's Bluetooth is on and grey
+  while it is off. Tap it to switch Bluetooth on or off.
+- The first time, macOS may ask to let python3 use Bluetooth; choose Allow. If the icon stays grey and does
+  nothing, look at `~/.mac-remote/helper.log` for a line starting with "could not read Bluetooth".
+- Switching Bluetooth off disconnects Bluetooth keyboards, mice and headphones from the Mac.
