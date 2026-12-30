@@ -122,6 +122,45 @@ class BluetoothTests(unittest.TestCase):
             b.toggle()
         self.assertIs(b.read(), True)
 
+    def test_switch_goes_through_the_app_when_it_is_installed(self):
+        b = m.Bluetooth()
+        with patch.object(b, "run", return_value=False) as run, \
+             patch.object(m, "bluetooth_app", return_value=(True, "allowed")) as app:
+            b.toggle()
+        app.assert_called_once_with("on"); run.assert_called_once_with("read")
+        self.assertIs(b.value, True)
+
+    def test_denied_access_opens_the_bluetooth_settings_and_says_what_to_switch_on(self):
+        b = m.Bluetooth()
+        with patch.object(b, "run", return_value=False), \
+             patch.object(m, "bluetooth_app", return_value=(False, "denied")), \
+             patch.object(m.subprocess, "run") as opened:
+            with self.assertRaises(RuntimeError) as raised:
+                b.toggle()
+        self.assertEqual(opened.call_args.args[0], ["/usr/bin/open", m.BLUETOOTH_SETTINGS])
+        self.assertIn("Switch Mac Remote on", str(raised.exception))
+
+    def test_unanswered_question_asks_for_allow_and_a_second_tap_is_not_queued(self):
+        b = m.Bluetooth()
+        with patch.object(b, "run", return_value=False), \
+             patch.object(m, "bluetooth_app", return_value=(False, "unanswered")):
+            with self.assertRaises(RuntimeError) as raised:
+                b.toggle()
+        self.assertIn("Click Allow", str(raised.exception))
+        b.switching.acquire()
+        with self.assertRaises(RuntimeError) as busy:
+            b.toggle()
+        self.assertIn("still switching", str(busy.exception))
+
+    def test_app_answer_is_read_from_its_result_file(self):
+        def fake_open(command, **_):
+            with open(command[-1], "w") as answer: answer.write("1 allowed\n")
+        with patch.object(m.os.path, "isdir", return_value=True), \
+             patch.object(m.subprocess, "run", side_effect=fake_open) as run:
+            self.assertEqual(m.bluetooth_app("on"), (True, "allowed"))
+        self.assertEqual(run.call_args.args[0][:5], ["/usr/bin/open", "-W", "-n", "-g", "-a"])
+        self.assertEqual(run.call_args.args[0][-2], "on")
+
     def test_mac_message_dismisses_itself_and_opens_nothing(self):
         with patch.object(m.subprocess, "run") as run:
             run.return_value = unittest.mock.MagicMock(returncode=0, stderr="")

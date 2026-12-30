@@ -13,6 +13,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import nullcontext
@@ -386,6 +387,36 @@ BLUETOOTH_RETRY_SECONDS = 60
 
 BLUETOOTH_SET_WAIT_SECONDS = 4.0
 BLUETOOTH_CHILD_TIMEOUT = 12
+# install.sh builds this small app next to the helper. macOS only lets something with its own entry
+# under Privacy & Security > Bluetooth switch Bluetooth, and python3 started at login cannot get one.
+BLUETOOTH_APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Mac Remote.app")
+BLUETOOTH_APP_TIMEOUT = 80  # the app waits up to a minute for the answer to macOS's question
+BLUETOOTH_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
+
+
+def bluetooth_app(mode):
+    """Asks Mac Remote.app to switch Bluetooth ("on"/"off") or only to request access ("ask").
+    Returns (state, access) with access "allowed", "denied" or "unanswered"; None when the app
+    is not installed. It is opened through macOS so that the access belongs to the app."""
+    if not os.path.isdir(BLUETOOTH_APP):
+        return None
+    handle, path = tempfile.mkstemp(prefix="bluetooth-", suffix=".txt", dir=os.path.dirname(BLUETOOTH_APP))
+    os.close(handle)
+    try:
+        subprocess.run(["/usr/bin/open", "-W", "-n", "-g", "-a", BLUETOOTH_APP, "--args", mode, path],
+                       capture_output=True, text=True, timeout=BLUETOOTH_APP_TIMEOUT)
+        with open(path) as answer:
+            parts = answer.read().split()
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    if len(parts) != 2 or parts[0] not in ("0", "1"):
+        raise RuntimeError("Mac Remote's Bluetooth switch did not answer")
+    print(f"bluetooth: asked for {mode}; state is now {'on' if parts[0] == '1' else 'off'}, "
+          f"access {parts[1]}", file=sys.stderr, flush=True)
+    return parts[0] == "1", parts[1]
 
 
 def corefoundation_run_loop(seconds):
@@ -435,6 +466,7 @@ class Bluetooth:
         self.value = None
         self.checked = 0.0
         self.failed_until = 0.0
+        self.switching = threading.Lock()
 
     def run(self, arg):
         result = subprocess.run([sys.executable, os.path.abspath(__file__), "--bluetooth", arg],
@@ -462,13 +494,26 @@ class Bluetooth:
         return self.value
 
     def toggle(self):
+        if not self.switching.acquire(blocking=False):
+            raise RuntimeError("Bluetooth is still switching; answer any question on the Mac first")
+        try:
+            self.switch()
+        finally:
+            self.switching.release()
+
+    def switch(self):
         self.failed_until = 0.0
         self.checked = 0.0
         current = self.read()
         if current is None:
             raise RuntimeError("Bluetooth could not be read on this Mac")
         want = not current
-        self.value = self.run("on" if want else "off")
+        answer = bluetooth_app("on" if want else "off")
+        access = None
+        if answer is None:
+            self.value = self.run("on" if want else "off")
+        else:
+            self.value, access = answer
         self.checked = time.time()
         if self.value != want:
             # macOS can report the change a moment after the switch, so ask once more before
@@ -476,11 +521,20 @@ class Bluetooth:
             self.value = self.run("read")
             self.checked = time.time()
         if self.value != want:
-            raise RuntimeError(
-                f"macOS kept Bluetooth {'on' if self.value else 'off'} when asked to switch it "
-                f"{'on' if want else 'off'}. Allow python3 under System Settings > Privacy & Security "
-                "> Bluetooth, then restart the helper."
-            )
+            kept = (f"macOS kept Bluetooth {'on' if self.value else 'off'} when asked to switch it "
+                    f"{'on' if want else 'off'}. ")
+            if access == "unanswered":
+                raise RuntimeError(kept + "Click Allow on the Mac when it asks whether Mac Remote may "
+                                          "use Bluetooth, then tap again.")
+            if access == "denied":
+                subprocess.run(["/usr/bin/open", BLUETOOTH_SETTINGS], capture_output=True, timeout=8)
+                raise RuntimeError(kept + "Switch Mac Remote on under System Settings > Privacy & Security "
+                                          "> Bluetooth, then tap again.")
+            if answer is None:
+                raise RuntimeError(kept + "Run install.sh again so the Mac can ask for Bluetooth access "
+                                          "(System Settings > Privacy & Security > Bluetooth).")
+            raise RuntimeError(kept + "Mac Remote is allowed under System Settings > Privacy & Security "
+                                      "> Bluetooth, so macOS refused for another reason.")
 
 
 bluetooth = Bluetooth()

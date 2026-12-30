@@ -78,9 +78,12 @@ bash ~/Downloads/mac-remote-helper/uninstall.sh
 
 - The Bluetooth icon between the touchpad and Settings icons is blue while the Mac's Bluetooth is on and grey
   while it is off. Tap it to switch Bluetooth on or off.
-- The first time, macOS may ask to let python3 use Bluetooth; choose Allow.
+- macOS only lets something listed under System Settings > Privacy & Security > Bluetooth switch
+  Bluetooth, and python3 started at login cannot be listed. So `install.sh` builds a tiny app,
+  `~/.mac-remote/Mac Remote.app` (from `bluetooth.m`, with the compiler in Apple's Command Line Tools),
+  and the Mac asks once whether "Mac Remote" may use Bluetooth; choose Allow.
 - If a tap does nothing, a short message appears on the Mac and `~/.mac-remote/helper.log` gets a line
   starting with "bluetooth:" saying what was asked, what macOS answered, and what the state ended up
-  being. If macOS kept Bluetooth as it was, allow python3 under System Settings > Privacy & Security >
-  Bluetooth and restart the helper.
+  being. If macOS kept Bluetooth as it was, switch Mac Remote on under System Settings > Privacy &
+  Security > Bluetooth; the helper opens that page when access was refused.
 - Switching Bluetooth off disconnects Bluetooth keyboards, mice and headphones from the Mac.

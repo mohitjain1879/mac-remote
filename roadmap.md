@@ -9,4 +9,5 @@
 - [x] Real Mac/phone pointer check (user confirmed it works) — waits on the user's updated helper and phone installation. Android simulator could show setup but could not open the touchpad without pairing.
 - [x] Bluetooth switch between the touchpad and Settings icons; helper v7 saved in Files.
 - [x] Bluetooth switch now reports what macOS answered, re-checks before failing, and the Mac message dismisses itself; helper v8 saved in Files.
-- [ ] Bluetooth switch on the real Mac — waits on the user installing helper v8 and the `--bluetooth on` check.
+- [x] Bluetooth switching moved into a small "Mac Remote" app so the Mac asks for Bluetooth access; helper v9 saved in Files.
+- [ ] Bluetooth switch on the real Mac — waits on the user installing helper v9 and answering the Bluetooth question.
