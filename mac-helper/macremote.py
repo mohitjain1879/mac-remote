@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen
-brightness, press media keys, and move and click the cursor from the phone's touchpad.
+brightness, press media keys, move and click the cursor, zoom, and type from the phone.
 
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
@@ -51,7 +51,7 @@ def osascript(script):
 def notify_media_failure(message):
     """Surface a media-key failure on the Mac without changing the phone's response."""
     text = " ".join(str(message).splitlines()).replace("\\", "\\\\").replace('"', '\\"')
-    script = f'display notification "{text}" with title "Mac Remote" subtitle "Media key not sent"'
+    script = f'display notification "{text}" with title "Mac Remote" subtitle "Could not control the Mac"'
     try:
         result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=5)
         if result.returncode != 0:
@@ -143,6 +143,11 @@ brightness = Brightness()
 # ---- media keys (left arrow, space, right arrow) ------------------------
 
 MEDIA_KEYS = {"rewind": 123, "playpause": 49, "forward": 124}  # left arrow, space, right arrow
+ZOOM_KEYS = {"zoomin": 24, "zoomout": 27}  # Cmd with = and -, the usual zoom shortcuts
+BACKSPACE_KEY, RETURN_KEY, TAB_KEY = 51, 36, 48
+COMMAND = 0x100000  # kCGEventFlagMaskCommand
+MAX_TYPED = 512
+MAX_BACKSPACES = 256
 
 
 class Keys:
@@ -159,6 +164,10 @@ class Keys:
             app.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
             app.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
             app.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+            app.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+            app.CGEventKeyboardSetUnicodeString.argtypes = [
+                ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_uint16),
+            ]
             app.AXIsProcessTrusted.restype = ctypes.c_bool
             app.AXIsProcessTrustedWithOptions.restype = ctypes.c_bool
             app.AXIsProcessTrustedWithOptions.argtypes = [ctypes.c_void_p]
@@ -196,10 +205,12 @@ class Keys:
         except Exception as error:
             print(f"could not ask for Accessibility permission: {error}", file=sys.stderr, flush=True)
 
-    def press(self, code):
+    def press(self, code, flags=None):
+        """Presses one key. flags=None keeps whatever modifiers are held; 0 means none; COMMAND adds Cmd."""
         if not self.app:
+            using = " using command down" if flags == COMMAND else ""
             result = subprocess.run(
-                ["osascript", "-e", f'tell application "System Events" to key code {code}'],
+                ["osascript", "-e", f'tell application "System Events" to key code {code}{using}'],
                 capture_output=True, text=True, timeout=5,
             )
             if result.returncode != 0:
@@ -215,8 +226,34 @@ class Keys:
             event = self.app.CGEventCreateKeyboardEvent(None, code, down)
             if not event:
                 raise RuntimeError("macOS could not create the keyboard event")
+            if flags is not None:
+                self.app.CGEventSetFlags(event, flags)
             self.app.CGEventPost(0, event)  # 0 = as if from the keyboard itself
             self.cf.CFRelease(event)
+
+    def type_text(self, backspaces, text):
+        """Types what the phone's keyboard produced: deletions first, then the new characters."""
+        if not self.app:
+            raise RuntimeError("macOS keyboard events are unavailable")
+        for _ in range(backspaces):
+            self.press(BACKSPACE_KEY, 0)
+        for char in text:
+            if char in "\r\n":
+                self.press(RETURN_KEY, 0)
+            elif char == "\t":
+                self.press(TAB_KEY, 0)
+            elif ord(char) >= 32 and ord(char) != 127:
+                units = char.encode("utf-16-le")
+                count = len(units) // 2
+                string = (ctypes.c_uint16 * count).from_buffer_copy(units)
+                for down in (True, False):
+                    event = self.app.CGEventCreateKeyboardEvent(None, 0, down)
+                    if not event:
+                        raise RuntimeError("macOS could not create the keyboard event")
+                    self.app.CGEventSetFlags(event, 0)
+                    self.app.CGEventKeyboardSetUnicodeString(event, count, string)
+                    self.app.CGEventPost(0, event)
+                    self.cf.CFRelease(event)
 
 
 keys = Keys()
@@ -253,6 +290,17 @@ def movement_payload(data):
            not math.isfinite(v) or abs(v) > 2048 for v in values):
         raise ValueError("Invalid movement")
     return values
+
+
+def typing_payload(data):
+    if not isinstance(data, dict) or set(data) != {"backspaces", "text"}:
+        raise ValueError("Expected backspaces and text")
+    backspaces, text = data["backspaces"], data["text"]
+    if isinstance(backspaces, bool) or not isinstance(backspaces, int) or not 0 <= backspaces <= MAX_BACKSPACES:
+        raise ValueError("Invalid backspaces")
+    if not isinstance(text, str) or len(text) > MAX_TYPED:
+        raise ValueError("Invalid text")
+    return backspaces, text
 
 
 class Pointer:
@@ -345,7 +393,7 @@ def test_media():
 def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
-            "keys": keys.allowed(), "pointer": True}
+            "keys": keys.allowed(), "pointer": True, "keyboard": True}
 
 
 ACTIONS = {
@@ -358,6 +406,12 @@ ACTIONS = {
     "/media/playpause": lambda: keys.press(MEDIA_KEYS["playpause"]),
     "/media/forward": lambda: keys.press(MEDIA_KEYS["forward"]),
 }
+
+
+INPUT_PATHS = {"/pointer/move", "/pointer/left", "/pointer/double", "/pointer/right", "/pointer/zoomin",
+               "/pointer/zoomout", "/media/fullscreen", "/keyboard/type"}
+# Routes that carry a body: (largest size in bytes, parser)
+BODIES = {"/pointer/move": (256, movement_payload), "/keyboard/type": (8192, typing_payload)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -401,30 +455,38 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
-        if self.path in ("/pointer/move", "/pointer/left", "/pointer/double", "/pointer/right", "/media/fullscreen"):
+        if self.path in INPUT_PATHS:
             data = None
-            if self.path == "/pointer/move":
+            parse = BODIES.get(self.path)
+            if parse:
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
-                    if not 0 < length <= 256:
+                    if not 0 < length <= parse[0]:
                         raise ValueError("Invalid payload size")
                     self.connection.settimeout(3)
-                    data = movement_payload(json.loads(self.rfile.read(length)))
+                    data = parse[1](json.loads(self.rfile.read(length)))
                 except (ValueError, OSError):
-                    return self.reply(400, {"ok": False, "error": "invalid movement"})
+                    return self.reply(400, {"ok": False, "error": "invalid input"})
+            kind = self.path.rsplit("/", 1)[1]
             with lock:
                 try:
-                    if data is not None:
+                    if self.path == "/pointer/move":
                         pointer.move(*data)
+                    elif self.path == "/keyboard/type":
+                        pointer.check()
+                        keys.type_text(*data)
+                    elif kind in ZOOM_KEYS:
+                        pointer.check()
+                        keys.press(ZOOM_KEYS[kind], COMMAND)
                     else:
-                        kind = "double" if self.path == "/media/fullscreen" else self.path.rsplit("/", 1)[1]
-                        pointer.click(kind)
+                        pointer.click("double" if self.path == "/media/fullscreen" else kind)
                     return self.reply(200, {"ok": True})
                 except Exception as error:
-                    print(f"pointer action {self.path} failed: {error}", file=sys.stderr, flush=True)
+                    # Never log what was typed, only that it could not be sent.
+                    print(f"input action {self.path} failed: {error}", file=sys.stderr, flush=True)
                     notify_media_failure(str(error))
                     return self.reply(403 if isinstance(error, PermissionError) else 500,
-                                      {"ok": False, "error": "pointer failed"})
+                                      {"ok": False, "error": "input failed"})
         action = ACTIONS.get(self.path)
         if not action:
             return self.reply(404, {"error": "not found"})

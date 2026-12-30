@@ -25,6 +25,11 @@ Your existing code and start-at-login setup stay the same.
   tap once to click, twice to double click, and hold still for half a second to right click.
 - The Full screen icon beside Media double clicks at the Mac cursor's current position. Move the cursor onto
   the video first. This toggles full screen only in players that use double click for that action.
+- Pinch with two fingers on the touchpad to zoom: spreading presses Cmd and +, pinching presses Cmd and -,
+  so it zooms in apps that use those shortcuts (browsers, Preview, most document apps).
+- The keyboard icon at the top of the touchpad opens the phone's keyboard. What you type, Backspace and Return
+  go to wherever the Mac's text cursor is. Typed text is never written to the helper's log.
+- The Cursor speed slider under the touchpad is remembered on the phone.
 - Mouse controls use the same Accessibility permission as the media keys. After granting permission,
   **restart the helper** by running the installation command again. A process already running may still be refused.
 - If a mouse action fails, the helper logs the failure on the Mac and attempts to show a notification.

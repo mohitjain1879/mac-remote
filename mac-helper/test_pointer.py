@@ -3,6 +3,7 @@ import importlib.util
 import json
 import threading
 import unittest
+import unittest.mock
 from unittest.mock import patch
 from pathlib import Path
 
@@ -23,6 +24,17 @@ class PointerTests(unittest.TestCase):
                      {"dx": 2049, "dy": 0}, {"dx": 0}, [], {"dx": 1, "dy": 2, "extra": 0}]:
             with self.assertRaises(ValueError): m.movement_payload(data)
         self.assertEqual(m.movement_payload({"dx": -2.5, "dy": 4}), (-2.5, 4))
+
+    def test_typing_payload_and_key_order(self):
+        for data in [{"text": "a"}, {"backspaces": True, "text": ""}, {"backspaces": -1, "text": ""},
+                     {"backspaces": 0, "text": 5}, {"backspaces": 0, "text": "x" * 513}, "hi"]:
+            with self.assertRaises(ValueError): m.typing_payload(data)
+        self.assertEqual(m.typing_payload({"backspaces": 3, "text": "ok"}), (3, "ok"))
+        k = m.Keys.__new__(m.Keys); k.app = unittest.mock.MagicMock(); k.cf = unittest.mock.MagicMock()
+        with patch.object(k, "press") as press:
+            k.type_text(2, "a\n\tb")
+        self.assertEqual([c.args for c in press.call_args_list], [(51, 0), (51, 0), (36, 0), (48, 0)])
+        self.assertEqual(k.app.CGEventKeyboardSetUnicodeString.call_count, 4)  # a and b, down and up
 
     def test_double_click_has_down_up_sequence_and_click_counts(self):
         pointer = m.Pointer.__new__(m.Pointer)
@@ -52,6 +64,14 @@ class PointerTests(unittest.TestCase):
                 self.assertEqual(request("/media/fullscreen")[0], 200); click.assert_called_with("double")
                 volume.assert_not_called()
                 self.assertEqual(request("/pointer/move", body={"dx": 4000, "dy": 0})[0], 400)
+                with patch.object(m.pointer, "check"), patch.object(m.keys, "press") as press, patch.object(m.keys, "type_text") as typed:
+                    self.assertEqual(request("/pointer/zoomin")[0], 200); press.assert_called_with(24, m.COMMAND)
+                    self.assertEqual(request("/pointer/zoomout")[0], 200); press.assert_called_with(27, m.COMMAND)
+                    self.assertEqual(request("/keyboard/type", body={"backspaces": 2, "text": "hi\n"}), (200, {"ok": True}))
+                    typed.assert_called_once_with(2, "hi\n")
+                    self.assertEqual(request("/keyboard/type", body={"backspaces": 999, "text": ""})[0], 400)
+                    self.assertEqual(request("/keyboard/type", "0000", {"backspaces": 0, "text": "x"})[0], 401)
+                    typed.assert_called_once()
                 with patch.object(m, "notify_media_failure") as notify:
                     click.side_effect = PermissionError("restart helper")
                     self.assertEqual(request("/pointer/left")[0], 403); notify.assert_called_once()

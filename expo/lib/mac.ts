@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { Action, MacStatus } from "./remote";
-import type { PointerCommand } from "./pointer";
+import { clampSensitivity, type PointerCommand, SENSITIVITY_DEFAULT } from "./pointer";
 
 export type Pairing = { base: string; code: string; name?: string };
 
@@ -15,6 +15,7 @@ export class MacError extends Error {
 }
 
 const KEY = "mac-remote:pairing";
+const SPEED_KEY = "mac-remote:cursor-speed";
 const TIMEOUT_MS = 3000;
 
 export async function loadPairing(): Promise<Pairing | null> {
@@ -74,5 +75,25 @@ export async function sendAction(pairing: Pairing, action: Action): Promise<MacS
 }
 
 export async function sendPointer(pairing: Pairing, command: PointerCommand, signal?: AbortSignal): Promise<void> {
-  await request(pairing, `pointer/${command.kind}`, "POST", command.kind === "move" ? { dx: command.dx, dy: command.dy } : undefined, signal);
+  const path = command.kind === "type" ? "keyboard/type" : `pointer/${command.kind}`;
+  const body = command.kind === "move"
+    ? { dx: command.dx, dy: command.dy }
+    : command.kind === "type"
+      ? { backspaces: command.backspaces, text: command.text }
+      : undefined;
+  await request(pairing, path, "POST", body, signal);
+}
+
+/** The touchpad's cursor speed is kept on the phone. */
+export async function loadSensitivity(): Promise<number> {
+  try {
+    const raw = await AsyncStorage.getItem(SPEED_KEY);
+    return raw ? clampSensitivity(Number(raw)) : SENSITIVITY_DEFAULT;
+  } catch {
+    return SENSITIVITY_DEFAULT;
+  }
+}
+
+export function saveSensitivity(value: number) {
+  AsyncStorage.setItem(SPEED_KEY, String(clampSensitivity(value))).catch(() => {});
 }

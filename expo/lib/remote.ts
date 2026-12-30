@@ -17,6 +17,8 @@ export type MacStatus = {
   keys?: boolean | null;
   /** Present on helpers with mouse-event support. */
   pointer?: boolean;
+  /** Present on helpers that can type and zoom. */
+  keyboard?: boolean;
 };
 
 /** The phone's own volume buttons. */

@@ -7,3 +7,5 @@
 - The phone's hardware volume buttons reach the app through `expo/plugins/phone-volume-keys.js`, which patches Android's MainActivity to emit a device event that `expo/lib/volumeKeys.ts` listens for. Why: no package needed, and the phone's own volume stays untouched.
 - Media keys are real key presses posted by the helper (CGEvent), which macOS allows only with Accessibility access; the helper reports that as `keys` in its status so the app can say so. Why: left/space/right must reach whichever app is in front.
 - Pointer commands use authenticated lightweight acknowledgements and an ordered, bounded phone queue that coalesces movement but never retries clicks. Why: cursor traffic must stay responsive without repeating a click or querying volume for every movement.
+- Typed text travels through the same ordered pointer queue as clicks and is never written to the helper's log or notifications. Why: keystrokes must not reorder, repeat or leak.
+- Pinch zoom is sent as Cmd with = and - key presses, one per pinch step. Why: macOS has no public magnify event, and those shortcuts work in most apps.

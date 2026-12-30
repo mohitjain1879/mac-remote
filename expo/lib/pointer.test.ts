@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PointerQueue, type PointerCommand } from "./pointer";
+import { clampSensitivity, PointerQueue, type PointerCommand, sensitivityAt, textEdit, ZoomTracker } from "./pointer";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
 
@@ -44,5 +44,58 @@ describe("ordered pointer commands", () => {
     const q = new PointerQueue(async (cmd) => { sent.push(cmd); }, () => {});
     q.move(NaN, 10); q.move(3000, -3000); q.move(100, -100); q.click("right"); await tick();
     expect(sent[0]).toEqual({ kind: "move", dx: 2048, dy: -2048 }); q.dispose();
+  });
+});
+
+describe("cursor speed", () => {
+  test("the slider runs from half speed to three times, in quarter steps", () => {
+    expect(sensitivityAt(0)).toBe(0.5);
+    expect(sensitivityAt(1)).toBe(3);
+    expect(sensitivityAt(0.2)).toBe(1);
+    expect(sensitivityAt(-4)).toBe(0.5);
+    expect(clampSensitivity(1.3)).toBe(1.25);
+    expect(clampSensitivity(NaN)).toBe(1);
+  });
+});
+
+describe("pinch to zoom", () => {
+  test("spreading zooms in and pinching zooms out, one step per 1.25x", () => {
+    const zoom = new ZoomTracker();
+    expect(zoom.update(1.1)).toBe(0);
+    expect(zoom.update(1.2)).toBe(1);
+    zoom.reset();
+    expect(zoom.update(0.79)).toBe(-1);
+    expect(zoom.update(1)).toBe(0);
+    expect(zoom.update(0)).toBe(0);
+  });
+});
+
+describe("typing", () => {
+  test("typed and deleted characters become deletions followed by new text", () => {
+    expect(textEdit("", "h")).toEqual({ backspaces: 0, text: "h" });
+    expect(textEdit("hello", "hell")).toEqual({ backspaces: 1, text: "" });
+    expect(textEdit("teh", "the")).toEqual({ backspaces: 2, text: "he" });
+    expect(textEdit("a😀", "a")).toEqual({ backspaces: 1, text: "" });
+  });
+  test("typing stays in order and waiting edits fold together", async () => {
+    const sent: PointerCommand[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const q = new PointerQueue(async (cmd) => { sent.push(cmd); if (sent.length === 1) await gate; }, () => {});
+    q.type(0, "h"); q.type(0, "i"); q.type(0, "!"); q.type(1, ""); q.type(3, "x"); q.click("left");
+    release(); await tick();
+    expect(sent).toEqual([
+      { kind: "type", backspaces: 0, text: "h" },
+      { kind: "type", backspaces: 2, text: "x" },
+      { kind: "left" },
+    ]);
+    q.dispose();
+  });
+  test("failed typing is never sent again", async () => {
+    const sent: PointerCommand[] = [];
+    const q = new PointerQueue(async (cmd) => { sent.push(cmd); throw new Error("timeout"); }, () => {});
+    q.type(0, "secret"); await tick(); q.move(1, 1); await tick();
+    expect(sent.filter((c) => c.kind === "type")).toHaveLength(1);
+    q.dispose();
   });
 });
