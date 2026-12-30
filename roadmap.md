@@ -13,5 +13,4 @@
 - [x] Bluetooth state is now read through the "Mac Remote" app too (python3 always saw "off", so every tap asked for "on"); helper v10 saved in Files.
 - [ ] Bluetooth switch on the real Mac — waits on the user installing helper v10.
 - [x] GitHub layout: Mac folder renamed to `mac-app/`, root README with full setup guide.
-- [ ] Phone folder name on GitHub (`expo` vs `android-app`) — waits on the user's answer.
 - [ ] APK on GitHub — waits on the user downloading it with Install and adding it to the repo's Releases.
