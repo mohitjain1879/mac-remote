@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen
-brightness, and press the left arrow, space and right arrow keys to rewind, play/pause and skip forward.
+brightness, press media keys, and move and click the cursor from the phone's touchpad.
 
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
 """
 import ctypes
 import json
+import math
 import os
 import re
 import secrets
@@ -221,6 +222,110 @@ class Keys:
 keys = Keys()
 
 
+# ---- pointer (relative movement and real mouse clicks) ------------------
+
+class Point(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+class Size(ctypes.Structure):
+    _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+
+class Rect(ctypes.Structure):
+    _fields_ = [("origin", Point), ("size", Size)]
+
+
+def clamp_pointer(x, y, bounds):
+    """Stay on an actual display, not the empty gaps between displays."""
+    candidates = [(max(bx, min(bx + w - 1, x)), max(by, min(by + h - 1, y)))
+                  for bx, by, w, h in bounds if w > 0 and h > 0]
+    if not candidates:
+        raise RuntimeError("No active display was found")
+    return min(candidates, key=lambda p: (p[0] - x) ** 2 + (p[1] - y) ** 2)
+
+
+def movement_payload(data):
+    if not isinstance(data, dict) or set(data) != {"dx", "dy"}:
+        raise ValueError("Expected dx and dy")
+    values = (data["dx"], data["dy"])
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or
+           not math.isfinite(v) or abs(v) > 2048 for v in values):
+        raise ValueError("Invalid movement")
+    return values
+
+
+class Pointer:
+    def __init__(self):
+        self.app = keys.app
+        if not self.app:
+            return
+        app = self.app
+        app.CGEventCreate.argtypes = [ctypes.c_void_p]
+        app.CGEventCreate.restype = ctypes.c_void_p
+        app.CGEventGetLocation.argtypes = [ctypes.c_void_p]
+        app.CGEventGetLocation.restype = Point
+        app.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Point, ctypes.c_uint32]
+        app.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+        app.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64]
+        app.CGGetActiveDisplayList.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32),
+                                             ctypes.POINTER(ctypes.c_uint32)]
+        app.CGDisplayBounds.argtypes = [ctypes.c_uint32]
+        app.CGDisplayBounds.restype = Rect
+
+    def check(self):
+        if not self.app:
+            raise RuntimeError("macOS mouse events are unavailable")
+        if not keys.allowed():
+            keys.ask()
+            raise PermissionError("Allow python3 in Accessibility, then restart the Mac Remote helper")
+
+    def location(self):
+        event = self.app.CGEventCreate(None)
+        if not event:
+            raise RuntimeError("macOS could not read the cursor position")
+        try:
+            return self.app.CGEventGetLocation(event)
+        finally:
+            keys.cf.CFRelease(event)
+
+    def post(self, event_type, point, button=0, count=1):
+        event = self.app.CGEventCreateMouseEvent(None, event_type, point, button)
+        if not event:
+            raise RuntimeError("macOS could not create the mouse event")
+        try:
+            self.app.CGEventSetIntegerValueField(event, 1, count)  # kCGMouseEventClickState
+            self.app.CGEventPost(0, event)
+        finally:
+            keys.cf.CFRelease(event)
+
+    def move(self, dx, dy):
+        self.check()
+        point = self.location()
+        ids, count = (ctypes.c_uint32 * 32)(), ctypes.c_uint32(0)
+        if self.app.CGGetActiveDisplayList(32, ids, ctypes.byref(count)) != 0:
+            raise RuntimeError("macOS could not read the displays")
+        bounds = []
+        for display in ids[:count.value]:
+            rect = self.app.CGDisplayBounds(display)
+            bounds.append((rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
+        x, y = clamp_pointer(point.x + dx, point.y + dy, bounds)
+        self.post(5, Point(x, y))  # kCGEventMouseMoved
+
+    def click(self, kind):
+        self.check()
+        point = self.location()
+        right = kind == "right"
+        for count in range(1, 3 if kind == "double" else 2):
+            self.post(3 if right else 1, point, 1 if right else 0, count)
+            self.post(4 if right else 2, point, 1 if right else 0, count)
+            if kind == "double" and count == 1:
+                time.sleep(0.06)
+
+
+pointer = Pointer()
+
+
 def test_media():
     """Exercise the Mac's key path directly, without a phone or network request."""
     print("Mac Remote media-key test")
@@ -240,7 +345,7 @@ def test_media():
 def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
-            "keys": keys.allowed()}
+            "keys": keys.allowed(), "pointer": True}
 
 
 ACTIONS = {
@@ -296,6 +401,30 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
+        if self.path in ("/pointer/move", "/pointer/left", "/pointer/double", "/pointer/right", "/media/fullscreen"):
+            data = None
+            if self.path == "/pointer/move":
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < length <= 256:
+                        raise ValueError("Invalid payload size")
+                    self.connection.settimeout(3)
+                    data = movement_payload(json.loads(self.rfile.read(length)))
+                except (ValueError, OSError):
+                    return self.reply(400, {"ok": False, "error": "invalid movement"})
+            with lock:
+                try:
+                    if data is not None:
+                        pointer.move(*data)
+                    else:
+                        kind = "double" if self.path == "/media/fullscreen" else self.path.rsplit("/", 1)[1]
+                        pointer.click(kind)
+                    return self.reply(200, {"ok": True})
+                except Exception as error:
+                    print(f"pointer action {self.path} failed: {error}", file=sys.stderr, flush=True)
+                    notify_media_failure(str(error))
+                    return self.reply(403 if isinstance(error, PermissionError) else 500,
+                                      {"ok": False, "error": "pointer failed"})
         action = ACTIONS.get(self.path)
         if not action:
             return self.reply(404, {"error": "not found"})

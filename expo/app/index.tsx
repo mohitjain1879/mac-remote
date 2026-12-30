@@ -1,4 +1,5 @@
 import { SymbolView } from "expo-symbols";
+import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AppState,
@@ -36,9 +37,13 @@ const linkText: Record<Link, string> = {
   unreachable: "Mac not reachable",
   badcode: "The code no longer matches",
   locked: "Locked out for 5 minutes",
+  unsupported: "Update the Mac helper",
+  denied: "Allow Accessibility on your Mac, then restart the helper",
+  control: "Your Mac could not send the click",
 };
 
 export default function RemoteScreen() {
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const { height: windowHeight } = useWindowDimensions();
@@ -73,7 +78,7 @@ export default function RemoteScreen() {
   }, []);
 
   // Keep the levels fresh while the app is open: the Mac's own keys change them too.
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!pairing || editing) return;
     run(pairing);
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -95,7 +100,7 @@ export default function RemoteScreen() {
       stop();
       subscription.remove();
     };
-  }, [pairing, editing, run]);
+  }, [pairing, editing, run]));
 
   function press(action: Action) {
     if (!pairing) return;
@@ -104,7 +109,7 @@ export default function RemoteScreen() {
   }
 
   // The phone's own volume buttons work the Mac's volume while the remote is showing.
-  useVolumeKeys(!!pairing && !editing, (key) => press(actionForKey(key)));
+  useVolumeKeys(focused && !!pairing && !editing, (key) => press(actionForKey(key)));
 
   function retry() {
     if (!pairing) return;
@@ -177,6 +182,14 @@ export default function RemoteScreen() {
                   <Text className="text-[15px] font-semibold text-foreground">Retry</Text>
                 </Pressable>
               ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open touchpad"
+                onPress={() => router.push("/touchpad")}
+                className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
+              >
+                <SymbolView {...symbolProps("computermouse", { android: "touchpad_mouse" })} size={24} tintColor={colors.mutedForeground} />
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Change Mac"
@@ -260,8 +273,19 @@ export default function RemoteScreen() {
               />
             </View>
 
-            <View className="gap-stack pb-item" style={{ paddingTop: SECTION_GAP }}>
-              <Text className="text-[15px] font-medium text-muted-foreground">Media</Text>
+            <View className="gap-stack pb-item" style={{ paddingTop: SECTION_GAP - 22 }}>
+              <View className="flex-row items-center justify-between">
+                <Text className="flex-1 text-[15px] font-medium text-muted-foreground">Media</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Toggle full screen"
+                  accessibilityHint="Double clicks at your Mac cursor. Place it over the video first."
+                  onPress={() => press("media/fullscreen")}
+                  className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
+                >
+                  <SymbolView {...symbolProps("arrow.up.left.and.arrow.down.right", { android: "fullscreen" })} size={24} tintColor={colors.foreground} />
+                </Pressable>
+              </View>
               {status?.keys === false ? (
                 <Text className="text-[13px] text-muted-foreground">
                   Your Mac is asking to allow these keys. On the Mac, open System Settings, Privacy & Security,

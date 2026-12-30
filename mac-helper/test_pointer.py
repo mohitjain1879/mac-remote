@@ -1,0 +1,61 @@
+import http.client
+import importlib.util
+import json
+import threading
+import unittest
+from unittest.mock import patch
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("macremote", Path(__file__).with_name("macremote.py"))
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+class PointerTests(unittest.TestCase):
+    def test_bounds_with_negative_display_and_gaps(self):
+        bounds = [(-1000, 0, 1000, 800), (0, 0, 1440, 900)]
+        self.assertEqual(m.clamp_pointer(-1200, 10, bounds), (-1000, 10))
+        self.assertEqual(m.clamp_pointer(2000, 1000, bounds), (1439, 899))
+        self.assertEqual(m.clamp_pointer(0, 0, bounds), (0, 0))
+        self.assertEqual(m.clamp_pointer(150, 50, [(0,0,100,100),(200,0,100,100)]), (200,50))
+
+    def test_payload_rejects_invalid_numbers_and_shape(self):
+        for data in [{"dx": True, "dy": 0}, {"dx": float("nan"), "dy": 0},
+                     {"dx": 2049, "dy": 0}, {"dx": 0}, [], {"dx": 1, "dy": 2, "extra": 0}]:
+            with self.assertRaises(ValueError): m.movement_payload(data)
+        self.assertEqual(m.movement_payload({"dx": -2.5, "dy": 4}), (-2.5, 4))
+
+    def test_double_click_has_down_up_sequence_and_click_counts(self):
+        pointer = m.Pointer.__new__(m.Pointer)
+        point = m.Point(10, 20)
+        with patch.object(pointer, "check"), patch.object(pointer, "location", return_value=point), patch.object(pointer, "post") as post, patch.object(m.time, "sleep"):
+            pointer.click("double")
+            self.assertEqual([(c.args[0], c.args[2], c.args[3]) for c in post.call_args_list], [(1,0,1),(2,0,1),(1,0,2),(2,0,2)])
+            post.reset_mock(); pointer.click("right")
+            self.assertEqual([(c.args[0], c.args[2], c.args[3]) for c in post.call_args_list], [(3,1,1),(4,1,1)])
+            post.reset_mock(); pointer.click("left")
+            self.assertEqual([(c.args[0], c.args[2], c.args[3]) for c in post.call_args_list], [(1,0,1),(2,0,1)])
+
+    def test_http_pairing_movement_clicks_and_failure(self):
+        server = m.ThreadingHTTPServer(("127.0.0.1", 0), m.Handler)
+        server.code = "1234"
+        thread = threading.Thread(target=server.serve_forever); thread.start()
+        def request(path, code="1234", body=None):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+            conn.request("POST", path, json.dumps(body) if body else None, {"X-Pair-Code": code})
+            response = conn.getresponse(); result = (response.status, json.loads(response.read())); conn.close(); return result
+        try:
+            with patch.object(m.pointer, "move") as move, patch.object(m.pointer, "click") as click, patch.object(m, "read_volume") as volume:
+                self.assertEqual(request("/pointer/left", "0000")[0], 401); click.assert_not_called()
+                self.assertEqual(request("/pointer/move", body={"dx": 12, "dy": -5}), (200, {"ok": True})); move.assert_called_once_with(12,-5)
+                for kind in ["left", "double", "right"]:
+                    self.assertEqual(request("/pointer/" + kind)[0], 200); click.assert_called_with(kind)
+                self.assertEqual(request("/media/fullscreen")[0], 200); click.assert_called_with("double")
+                volume.assert_not_called()
+                self.assertEqual(request("/pointer/move", body={"dx": 4000, "dy": 0})[0], 400)
+                with patch.object(m, "notify_media_failure") as notify:
+                    click.side_effect = PermissionError("restart helper")
+                    self.assertEqual(request("/pointer/left")[0], 403); notify.assert_called_once()
+        finally:
+            server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
+
+if __name__ == "__main__": unittest.main()

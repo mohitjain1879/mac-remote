@@ -16,6 +16,19 @@ This small helper runs quietly on your Mac and carries out what the Mac Remote a
 
 The helper now starts by itself whenever you log in to the Mac.
 
+## Touchpad and full screen
+
+Install this updated helper with the same command above, then install the updated phone app.
+Your existing code and start-at-login setup stay the same.
+
+- Tap the touchpad icon just left of Settings to open the touchpad. Slide one finger to move the Mac cursor;
+  tap once to click, twice to double click, and hold still for half a second to right click.
+- The Full screen icon beside Media double clicks at the Mac cursor's current position. Move the cursor onto
+  the video first. This toggles full screen only in players that use double click for that action.
+- Mouse controls use the same Accessibility permission as the media keys. After granting permission,
+  **restart the helper** by running the installation command again. A process already running may still be refused.
+- If a mouse action fails, the helper logs the failure on the Mac and attempts to show a notification.
+
 ## If something doesn't work
 
 - **The app says "Mac not reachable".** Check that the phone and the Mac are on the same Wi-Fi and the Mac is awake.
