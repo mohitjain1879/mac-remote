@@ -11,10 +11,50 @@ const MAX_BACKSPACES = 256;
 
 export type PointerClick = "left" | "double" | "right";
 export type PointerZoom = "zoomin" | "zoomout";
+export type PointerSwipe = "swipeup" | "swipeleft" | "swiperight";
 export type PointerCommand =
-  | { kind: "move"; dx: number; dy: number }
+  | { kind: "move" | "scroll"; dx: number; dy: number }
   | { kind: "type"; backspaces: number; text: string }
-  | { kind: PointerClick | PointerZoom };
+  | { kind: PointerClick | PointerZoom | PointerSwipe };
+
+/** Two fingers scroll the Mac this many pixels for each pixel they travel. */
+export const SCROLL_SPEED = 2;
+/** Two fingers must travel this far together, or spread this much, before they scroll or zoom. */
+export const SCROLL_START = 12;
+export const ZOOM_START = 1.15;
+/** Three fingers must travel this far before the swipe counts. */
+export const SWIPE_DISTANCE = 40;
+
+/** Which way three fingers swiped: up, left or right. Too short, or downwards, is nothing. */
+export function swipeDirection(dx: number, dy: number): PointerSwipe | null {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (Math.abs(dx) < SWIPE_DISTANCE) return null;
+    return dx < 0 ? "swipeleft" : "swiperight";
+  }
+  return dy <= -SWIPE_DISTANCE ? "swipeup" : null;
+}
+
+/** Two fingers either scroll or zoom for the whole touch, whichever they clearly start doing first. */
+export class TwoFingers {
+  mode: "scroll" | "zoom" | null = null;
+
+  reset() {
+    this.mode = null;
+  }
+
+  /** The fingers' shared travel so far; true while they are scrolling. */
+  moved(dx: number, dy: number): boolean {
+    if (!this.mode && Math.hypot(dx, dy) >= SCROLL_START) this.mode = "scroll";
+    return this.mode === "scroll";
+  }
+
+  /** How far apart the fingers are compared with the start; true while they are zooming. */
+  spread(scale: number): boolean {
+    if (!this.mode && scale > 0 && (scale >= ZOOM_START || scale <= 1 / ZOOM_START)) this.mode = "zoom";
+    return this.mode === "zoom";
+  }
+}
 
 /** Cursor speed: finger movement is multiplied by this before it goes to the Mac. */
 export const SENSITIVITY_MIN = 0.5;
@@ -85,19 +125,28 @@ export class PointerQueue {
   ) {}
 
   move(dx: number, dy: number) {
+    this.travel("move", dx, dy);
+  }
+
+  /** Scrolling is coalesced like movement, and the two never fold into each other. */
+  scroll(dx: number, dy: number) {
+    this.travel("scroll", dx, dy);
+  }
+
+  private travel(kind: "move" | "scroll", dx: number, dy: number) {
     if (this.disposed || !Number.isFinite(dx) || !Number.isFinite(dy) || (!dx && !dy)) return;
     const last = this.pending[this.pending.length - 1];
     const clamp = (v: number) => Math.max(-MAX_DELTA, Math.min(MAX_DELTA, v));
-    if (last?.kind === "move") {
+    if (last?.kind === kind) {
       last.dx = clamp(last.dx + dx);
       last.dy = clamp(last.dy + dy);
     } else if (this.pending.length < MAX_QUEUE) {
-      this.pending.push({ kind: "move", dx: clamp(dx), dy: clamp(dy) });
+      this.pending.push({ kind, dx: clamp(dx), dy: clamp(dy) });
     }
     this.schedule();
   }
 
-  click(kind: PointerClick | PointerZoom) {
+  click(kind: PointerClick | PointerZoom | PointerSwipe) {
     this.push([{ kind }]);
   }
 

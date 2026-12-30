@@ -27,6 +27,10 @@ Your existing code and start-at-login setup stay the same.
   the video first. This toggles full screen only in players that use double click for that action.
 - Pinch with two fingers on the touchpad to zoom: spreading presses Cmd and +, pinching presses Cmd and -,
   so it zooms in apps that use those shortcuts (browsers, Preview, most document apps).
+- Slide two fingers to scroll: the page follows your fingers, as on a phone.
+- Swipe three fingers up to open Mission Control, or left and right to move between desktops and full-screen
+  apps. These press Ctrl with the arrow keys, so they need the Mission Control shortcuts under System Settings >
+  Keyboard > Keyboard Shortcuts > Mission Control to be switched on, which they are unless you changed them.
 - The keyboard icon at the top of the touchpad opens the phone's keyboard. What you type, Backspace and Return
   go to wherever the Mac's text cursor is. Typed text is never written to the helper's log.
 - The Cursor speed slider under the touchpad is remembered on the phone.

@@ -9,11 +9,13 @@ import { SpeedSlider } from "@/components/SpeedSlider";
 import { Text } from "@/components/ui/Text";
 import { tick } from "@/lib/haptics";
 import { getStatus, loadPairing, MacError, type MacFailure, type Pairing, loadSensitivity, saveSensitivity, sendAction, sendPointer } from "@/lib/mac";
-import { DOUBLE_TAP_MS, HOLD_MS, PointerQueue, type PointerClick, recognizedClick, SENSITIVITY_DEFAULT, TAP_DISTANCE, textEdit, ZoomTracker } from "@/lib/pointer";
+import { DOUBLE_TAP_MS, HOLD_MS, PointerQueue, type PointerClick, type PointerSwipe, type PointerZoom, recognizedClick, SCROLL_SPEED, SENSITIVITY_DEFAULT, swipeDirection, TAP_DISTANCE, textEdit, TwoFingers, ZoomTracker } from "@/lib/pointer";
 import { actionForKey } from "@/lib/remote";
 import { symbolProps } from "@/lib/symbols";
 import { space, useThemeColors } from "@/lib/theme";
 import { useVolumeKeys } from "@/lib/volumeKeys";
+
+const MANY_FINGERS_MS = 350;
 
 const failures: Record<MacFailure, string> = {
   unreachable: "Mac not reachable",
@@ -35,6 +37,8 @@ export default function TouchpadScreen() {
   const [touching, setTouching] = useState(false);
   // False on an older Mac helper, which can move and click but not type or zoom.
   const [canType, setCanType] = useState(true);
+  // False on an older Mac helper, which cannot scroll or take three-finger swipes.
+  const [canScroll, setCanScroll] = useState(true);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
@@ -42,6 +46,12 @@ export default function TouchpadScreen() {
   const speedRef = useRef(SENSITIVITY_DEFAULT);
   const zoom = useRef(new ZoomTracker());
   const pinching = useRef(false);
+  const two = useRef(new TwoFingers());
+  const swiped = useRef(false);
+  // When several fingers last did something; a tap or hold right after is part of that, not a click.
+  const many = useRef(0);
+  const manyFingers = () => { many.current = Date.now(); };
+  const alone = () => !pinching.current && Date.now() - many.current > MANY_FINGERS_MS;
   const queue = useRef<PointerQueue | null>(null);
   const checkRef = useRef<() => void>(() => {});
   const ready = focused && active && !!pairing;
@@ -95,6 +105,7 @@ export default function TouchpadScreen() {
         if (alive) {
           setName(status.name);
           setCanType(!!status.keyboard);
+          setCanScroll(!!status.gestures);
           setLink(!status.pointer ? "unsupported" : status.keys === false ? "denied" : "ok");
         }
       } catch (error) { failed(error); }
@@ -117,7 +128,7 @@ export default function TouchpadScreen() {
   });
 
   const enabled = ready && link === "ok";
-  function click(kind: PointerClick | "zoomin" | "zoomout") {
+  function click(kind: PointerClick | PointerZoom | PointerSwipe) {
     if (!enabled) return;
     tick();
     queue.current?.click(kind);
@@ -144,34 +155,58 @@ export default function TouchpadScreen() {
   const pan = usePanGesture({
     enabled, runOnJS: true, minDistance: TAP_DISTANCE, maxPointers: 1,
     onBegin: () => setTouching(true),
-    onUpdate: (e) => { if (!pinching.current) queue.current?.move(e.changeX * speedRef.current, e.changeY * speedRef.current); },
+    onUpdate: (e) => { if (e.numberOfPointers === 1 && alone()) queue.current?.move(e.changeX * speedRef.current, e.changeY * speedRef.current); },
     onFinalize: () => setTouching(false),
   });
   const single = useTapGesture({
     enabled, runOnJS: true, maxDistance: TAP_DISTANCE, maxDuration: HOLD_MS - 1,
-    onDeactivate: (e) => { if (recognizedClick("left", e.canceled)) click("left"); },
+    onDeactivate: (e) => { if (alone() && recognizedClick("left", e.canceled)) click("left"); },
   });
   const double = useTapGesture({
     enabled, runOnJS: true, numberOfTaps: 2, maxDelay: DOUBLE_TAP_MS,
     maxDistance: TAP_DISTANCE, maxDuration: HOLD_MS - 1,
-    onDeactivate: (e) => { if (recognizedClick("double", e.canceled)) click("double"); },
+    onDeactivate: (e) => { if (alone() && recognizedClick("double", e.canceled)) click("double"); },
   });
   const hold = useLongPressGesture({
     enabled, runOnJS: true, minDuration: HOLD_MS, maxDistance: TAP_DISTANCE,
-    onActivate: () => { if (!pinching.current) click("right"); },
+    onActivate: () => { if (alone()) click("right"); },
   });
   const pinch = usePinchGesture({
     enabled: enabled && canType, runOnJS: true,
-    onActivate: () => { pinching.current = true; zoom.current.reset(); },
+    onActivate: () => { pinching.current = true; manyFingers(); zoom.current.reset(); },
     onUpdate: (e) => {
+      manyFingers();
+      // Two fingers sliding together scroll; only fingers that clearly spread or close zoom.
+      if (swiped.current || !two.current.spread(e.scale)) return;
       const steps = zoom.current.update(e.scaleChange);
       for (let i = 0; i < Math.abs(steps); i++) click(steps > 0 ? "zoomin" : "zoomout");
     },
-    onFinalize: () => { pinching.current = false; },
+    onFinalize: () => { pinching.current = false; manyFingers(); two.current.reset(); },
+  });
+  const scroll = usePanGesture({
+    enabled: enabled && canScroll, runOnJS: true, minDistance: TAP_DISTANCE, minPointers: 2, maxPointers: 2,
+    onUpdate: (e) => {
+      manyFingers();
+      if (two.current.moved(e.translationX, e.translationY)) queue.current?.scroll(e.changeX * SCROLL_SPEED, e.changeY * SCROLL_SPEED);
+    },
+    onFinalize: () => two.current.reset(),
+  });
+  const swipe = usePanGesture({
+    enabled: enabled && canScroll, runOnJS: true, minDistance: TAP_DISTANCE, minPointers: 3, maxPointers: 3,
+    onActivate: () => { swiped.current = false; },
+    onUpdate: (e) => {
+      manyFingers();
+      // One swipe per touch: lift the fingers to swipe again.
+      const direction = swiped.current ? null : swipeDirection(e.translationX, e.translationY);
+      if (!direction) return;
+      swiped.current = true;
+      click(direction);
+    },
+    onFinalize: () => { swiped.current = false; },
   });
   const taps = useExclusiveGestures(double, single);
   const touch = useCompetingGestures(pan, hold, taps);
-  const gesture = useSimultaneousGestures(pinch, touch);
+  const gesture = useSimultaneousGestures(pinch, scroll, swipe, touch);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} className="flex-1 bg-background" style={{ flex: 1, paddingTop: insets.top + space.inset, paddingBottom: insets.bottom + space.margin, paddingHorizontal: space.margin }}>
@@ -194,7 +229,7 @@ export default function TouchpadScreen() {
       </View>
       <View className="flex-row items-center gap-item py-item">
         <View className={link === "ok" ? "h-[8px] w-[8px] rounded-full bg-primary" : "h-[8px] w-[8px] rounded-full bg-muted-foreground"} />
-        <Text className="flex-1 text-[15px] text-muted-foreground">{link === "ok" ? (canType ? name : "Update the Mac helper to type and zoom") : link === "connecting" ? "Connecting" : failures[link]}</Text>
+        <Text className="flex-1 text-[15px] text-muted-foreground">{link === "ok" ? (!canType ? "Update the Mac helper to type and zoom" : !canScroll ? "Update the Mac helper to scroll and swipe" : name) : link === "connecting" ? "Connecting" : failures[link]}</Text>
         {link !== "ok" && link !== "connecting" ? (
           <Pressable accessibilityRole="button" onPress={() => checkRef.current()} className="min-h-[44px] justify-center rounded-control bg-secondary px-item active:opacity-70">
             <Text className="text-[15px] text-foreground">Retry</Text>
@@ -228,14 +263,15 @@ export default function TouchpadScreen() {
         />
       ) : null}
       <GestureDetector gesture={gesture}>
-        <View testID="touch-surface" accessible accessibilityLabel="Mac touchpad" accessibilityHint="Slide to move. Tap to click. Double tap to double click. Hold to right click. Pinch to zoom." className={touching ? "flex-1 items-center justify-center rounded-card bg-secondary" : "flex-1 items-center justify-center rounded-card bg-card"}>
+        <View testID="touch-surface" accessible accessibilityLabel="Mac touchpad" accessibilityHint="Slide to move. Tap to click. Double tap to double click. Hold to right click. Slide two fingers to scroll. Pinch to zoom. Swipe three fingers up, left or right." className={touching ? "flex-1 items-center justify-center rounded-card bg-secondary" : "flex-1 items-center justify-center rounded-card bg-card"}>
           <SymbolView {...symbolProps("cursorarrow", { android: "arrow_selector_tool" })} size={40} tintColor={colors.mutedForeground} />
           <Text className="mt-item text-[17px] text-muted-foreground">Slide to move</Text>
         </View>
       </GestureDetector>
       {typing ? null : (
         <>
-          <Text className="py-item text-center text-[13px] text-muted-foreground">Tap to click · Double tap · Hold to right-click · Pinch to zoom</Text>
+          <Text className="pt-item text-center text-[13px] text-muted-foreground">Tap to click · Double tap · Hold to right-click · Pinch to zoom</Text>
+          <Text className="pb-item text-center text-[13px] text-muted-foreground">Two fingers scroll · Three fingers swipe up, left or right</Text>
           <SpeedSlider value={speed} onChange={changeSpeed} />
         </>
       )}

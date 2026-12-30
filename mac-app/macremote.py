@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen
-brightness, switch Bluetooth on and off, press media keys, move and click the cursor, zoom, and type from the phone.
+brightness, switch Bluetooth on and off, press media keys, move and click the cursor, scroll, zoom,
+switch desktops, and type from the phone.
 
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
@@ -151,6 +152,11 @@ MEDIA_KEYS = {"rewind": 123, "playpause": 49, "forward": 124}  # left arrow, spa
 ZOOM_KEYS = {"zoomin": 24, "zoomout": 27}  # Cmd with = and -, the usual zoom shortcuts
 BACKSPACE_KEY, RETURN_KEY, TAB_KEY = 51, 36, 48
 COMMAND = 0x100000  # kCGEventFlagMaskCommand
+CONTROL = 0x40000  # kCGEventFlagMaskControl
+ARROW = 0x800000 | 0x200000  # the Fn and keypad flags a real arrow key press carries
+# Three-finger swipes press the Mac's own Mission Control shortcuts: Ctrl with an arrow key.
+# As on the Mac's trackpad, swiping left shows the desktop on the right.
+SWIPE_KEYS = {"swipeup": 126, "swipeleft": 124, "swiperight": 123}
 MAX_TYPED = 512
 MAX_BACKSPACES = 256
 
@@ -213,7 +219,8 @@ class Keys:
     def press(self, code, flags=None):
         """Presses one key. flags=None keeps whatever modifiers are held; 0 means none; COMMAND adds Cmd."""
         if not self.app:
-            using = " using command down" if flags == COMMAND else ""
+            using = (" using command down" if flags == COMMAND else
+                     " using control down" if flags and flags & CONTROL else "")
             result = subprocess.run(
                 ["osascript", "-e", f'tell application "System Events" to key code {code}{using}'],
                 capture_output=True, text=True, timeout=5,
@@ -325,6 +332,12 @@ class Pointer:
                                              ctypes.POINTER(ctypes.c_uint32)]
         app.CGDisplayBounds.argtypes = [ctypes.c_uint32]
         app.CGDisplayBounds.restype = Rect
+        try:  # the fixed-argument form; the older variadic one cannot be called safely from ctypes
+            app.CGEventCreateScrollWheelEvent2.restype = ctypes.c_void_p
+            app.CGEventCreateScrollWheelEvent2.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                                                           ctypes.c_int32, ctypes.c_int32, ctypes.c_int32]
+        except AttributeError:
+            pass
 
     def check(self):
         if not self.app:
@@ -364,6 +377,28 @@ class Pointer:
             bounds.append((rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
         x, y = clamp_pointer(point.x + dx, point.y + dy, bounds)
         self.post(5, Point(x, y))  # kCGEventMouseMoved
+
+    rest_x = rest_y = 0.0  # fractions of a pixel carried over to the next scroll
+
+    def scroll(self, dx, dy):
+        """Scrolls by pixels the way the fingers move: dragging down brings the content down."""
+        self.check()
+        self.rest_x += dx
+        self.rest_y += dy
+        x, y = int(self.rest_x), int(self.rest_y)
+        self.rest_x -= x
+        self.rest_y -= y
+        if not x and not y:
+            return
+        if not hasattr(self.app, "CGEventCreateScrollWheelEvent2"):
+            raise RuntimeError("This macOS version cannot scroll from the helper")
+        event = self.app.CGEventCreateScrollWheelEvent2(None, 0, 2, y, x, 0)  # 0 = pixel units
+        if not event:
+            raise RuntimeError("macOS could not create the scroll event")
+        try:
+            self.app.CGEventPost(0, event)
+        finally:
+            keys.cf.CFRelease(event)
 
     def click(self, kind):
         self.check()
@@ -612,7 +647,7 @@ def test_media():
 def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
-            "keys": keys.allowed(), "pointer": True, "keyboard": True, "bluetooth": bluetooth.read()}
+            "keys": keys.allowed(), "pointer": True, "keyboard": True, "gestures": True, "bluetooth": bluetooth.read()}
 
 
 ACTIONS = {
@@ -628,10 +663,12 @@ ACTIONS = {
 }
 
 
-INPUT_PATHS = {"/pointer/move", "/pointer/left", "/pointer/double", "/pointer/right", "/pointer/zoomin",
-               "/pointer/zoomout", "/media/fullscreen", "/keyboard/type"}
+INPUT_PATHS = {"/pointer/move", "/pointer/scroll", "/pointer/left", "/pointer/double", "/pointer/right",
+               "/pointer/zoomin", "/pointer/zoomout", "/pointer/swipeup", "/pointer/swipeleft",
+               "/pointer/swiperight", "/media/fullscreen", "/keyboard/type"}
 # Routes that carry a body: (largest size in bytes, parser)
-BODIES = {"/pointer/move": (256, movement_payload), "/keyboard/type": (8192, typing_payload)}
+BODIES = {"/pointer/move": (256, movement_payload), "/pointer/scroll": (256, movement_payload),
+          "/keyboard/type": (8192, typing_payload)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -692,6 +729,11 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if self.path == "/pointer/move":
                         pointer.move(*data)
+                    elif self.path == "/pointer/scroll":
+                        pointer.scroll(*data)
+                    elif kind in SWIPE_KEYS:
+                        pointer.check()
+                        keys.press(SWIPE_KEYS[kind], CONTROL | ARROW)
                     elif self.path == "/keyboard/type":
                         pointer.check()
                         keys.type_text(*data)

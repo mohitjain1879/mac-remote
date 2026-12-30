@@ -76,7 +76,7 @@ export async function sendAction(pairing: Pairing, action: Action): Promise<MacS
 
 export async function sendPointer(pairing: Pairing, command: PointerCommand, signal?: AbortSignal): Promise<void> {
   const path = command.kind === "type" ? "keyboard/type" : `pointer/${command.kind}`;
-  const body = command.kind === "move"
+  const body = command.kind === "move" || command.kind === "scroll"
     ? { dx: command.dx, dy: command.dy }
     : command.kind === "type"
       ? { backspaces: command.backspaces, text: command.text }

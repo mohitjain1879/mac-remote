@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clampSensitivity, PointerQueue, type PointerCommand, sensitivityAt, textEdit, ZoomTracker } from "./pointer";
+import { clampSensitivity, PointerQueue, type PointerCommand, sensitivityAt, swipeDirection, textEdit, TwoFingers, ZoomTracker } from "./pointer";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
 
@@ -67,6 +67,34 @@ describe("pinch to zoom", () => {
     expect(zoom.update(0.79)).toBe(-1);
     expect(zoom.update(1)).toBe(0);
     expect(zoom.update(0)).toBe(0);
+  });
+});
+
+describe("two and three fingers", () => {
+  test("two fingers scroll or zoom, never both in one touch", () => {
+    const two = new TwoFingers();
+    expect(two.moved(0, 5)).toBe(false);
+    expect(two.spread(1.05)).toBe(false);
+    expect(two.moved(0, 20)).toBe(true);
+    expect(two.spread(1.6)).toBe(false);
+    two.reset();
+    expect(two.spread(0.8)).toBe(true);
+    expect(two.moved(0, 80)).toBe(false);
+  });
+  test("three fingers swipe up, left or right; short or downward swipes do nothing", () => {
+    expect(swipeDirection(0, -60)).toBe("swipeup");
+    expect(swipeDirection(-60, 10)).toBe("swipeleft");
+    expect(swipeDirection(60, -10)).toBe("swiperight");
+    expect(swipeDirection(0, 60)).toBeNull();
+    expect(swipeDirection(20, -20)).toBeNull();
+  });
+  test("scrolling is coalesced, kept apart from cursor movement and in order", async () => {
+    const sent: PointerCommand[] = [];
+    const q = new PointerQueue(async (cmd) => { sent.push(cmd); }, () => {});
+    q.move(4, 4); q.scroll(0, -10); q.scroll(0, -6); q.click("swipeup");
+    await tick();
+    expect(sent).toEqual([{ kind: "move", dx: 4, dy: 4 }, { kind: "scroll", dx: 0, dy: -16 }, { kind: "swipeup" }]);
+    q.dispose();
   });
 });
 

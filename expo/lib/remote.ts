@@ -19,6 +19,8 @@ export type MacStatus = {
   pointer?: boolean;
   /** Present on helpers that can type and zoom. */
   keyboard?: boolean;
+  /** Present on helpers that can scroll and take three-finger swipes. */
+  gestures?: boolean;
   /** Whether the Mac's Bluetooth is on; null when macOS will not say, missing on older helpers. */
   bluetooth?: boolean | null;
 };

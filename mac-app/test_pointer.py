@@ -36,6 +36,18 @@ class PointerTests(unittest.TestCase):
         self.assertEqual([c.args for c in press.call_args_list], [(51, 0), (51, 0), (36, 0), (48, 0)])
         self.assertEqual(k.app.CGEventKeyboardSetUnicodeString.call_count, 4)  # a and b, down and up
 
+    def test_scroll_follows_the_fingers_and_keeps_fractions_of_a_pixel(self):
+        pointer = m.Pointer.__new__(m.Pointer)
+        pointer.app = unittest.mock.MagicMock()
+        make = pointer.app.CGEventCreateScrollWheelEvent2
+        with patch.object(pointer, "check"), patch.object(m.keys, "cf", unittest.mock.MagicMock()):
+            pointer.scroll(3, -12.5)  # vertical first, then horizontal, in pixels
+            self.assertEqual(make.call_args.args[1:], (0, 2, -12, 3, 0))
+            pointer.scroll(0, -0.5)   # the half pixel left over is not lost
+            self.assertEqual(make.call_args.args[1:], (0, 2, -1, 0, 0))
+            pointer.scroll(0.2, 0.2)
+            self.assertEqual(make.call_count, 2)
+
     def test_double_click_has_down_up_sequence_and_click_counts(self):
         pointer = m.Pointer.__new__(m.Pointer)
         point = m.Point(10, 20)
@@ -67,6 +79,17 @@ class PointerTests(unittest.TestCase):
                 with patch.object(m.pointer, "check"), patch.object(m.keys, "press") as press, patch.object(m.keys, "type_text") as typed:
                     self.assertEqual(request("/pointer/zoomin")[0], 200); press.assert_called_with(24, m.COMMAND)
                     self.assertEqual(request("/pointer/zoomout")[0], 200); press.assert_called_with(27, m.COMMAND)
+                    # Three fingers: up opens Mission Control, left shows the desktop on the right.
+                    for kind, key in [("swipeup", 126), ("swipeleft", 124), ("swiperight", 123)]:
+                        self.assertEqual(request("/pointer/" + kind)[0], 200)
+                        press.assert_called_with(key, m.CONTROL | m.ARROW)
+                    self.assertEqual(request("/pointer/swipedown")[0], 404)
+                    with patch.object(m.pointer, "scroll") as scroll:
+                        self.assertEqual(request("/pointer/scroll", body={"dx": 0, "dy": -40}), (200, {"ok": True}))
+                        scroll.assert_called_once_with(0, -40)
+                        self.assertEqual(request("/pointer/scroll", body={"dx": 0})[0], 400)
+                        self.assertEqual(request("/pointer/scroll", "0000", {"dx": 0, "dy": 1})[0], 401)
+                        scroll.assert_called_once()
                     self.assertEqual(request("/keyboard/type", body={"backspaces": 2, "text": "hi\n"}), (200, {"ok": True}))
                     typed.assert_called_once_with(2, "hi\n")
                     self.assertEqual(request("/keyboard/type", body={"backspaces": 999, "text": ""})[0], 400)

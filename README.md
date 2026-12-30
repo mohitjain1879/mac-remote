@@ -105,7 +105,8 @@ without this; everything else needs it.
   They go to whichever app is in front, so click the video or player window on the Mac first.
 - **Full screen**: double clicks where the Mac's cursor is. Put the cursor over the video first.
 - **Touchpad** (icon at the top): slide to move, tap to click, double tap to double click, hold
-  still for half a second to right click, pinch with two fingers to zoom (sends Cmd + and Cmd -,
+  still for half a second to right click, slide two fingers to scroll, swipe three fingers up for Mission Control or left and right to
+  change desktop (sends Ctrl with the arrow keys), pinch with two fingers to zoom (sends Cmd + and Cmd -,
   so it works in browsers, Preview and most document apps). The slider underneath sets cursor speed.
 - **Keyboard** (icon at the top of the touchpad): opens the phone's keyboard. What you type goes to
   wherever the Mac's text cursor is, so click into a text field first. Typed text is never logged.
