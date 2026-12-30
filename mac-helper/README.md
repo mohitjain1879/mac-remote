@@ -21,6 +21,12 @@ The helper now starts by itself whenever you log in to the Mac.
 - **The app says "Mac not reachable".** Check that the phone and the Mac are on the same Wi-Fi and the Mac is awake.
   If the Mac's address changed (routers sometimes do that), run the line from step 2 again and enter the new address.
 - **macOS asks "Do you want the application python3 to accept incoming network connections?"** Click Allow.
+- **Rewind, Play/Pause and Forward do nothing.** These press the Left arrow, Space and Right arrow keys on the Mac,
+  and macOS only allows that once you switch the helper on. The first time you tap one of them, the Mac shows a
+  window asking for Accessibility access: click **Open System Settings** and switch on the entry it added
+  (usually called `python3`). If no window appears, add it by hand as described in the next point.
+  If the keys still do nothing afterwards, run the line from step 2 again.
+  The keys go to whichever app is in front on the Mac, so click the video or player window first.
 - **Volume works but brightness doesn't.** Open System Settings → Privacy & Security → Accessibility, click +,
   press Cmd+Shift+G, type `/usr/bin/python3`, add it and switch it on. Then try again.
 - **"Wrong code" five times** locks that phone out for five minutes.

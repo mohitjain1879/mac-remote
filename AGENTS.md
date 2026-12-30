@@ -5,3 +5,4 @@
 - After changing anything in `mac-helper/`, rebuild the zip in the user's Files as a new version. Why: that zip is how the helper reaches the Mac.
 - The helper's routes and JSON shape are mirrored by `expo/lib/remote.ts` and `expo/lib/mac.ts`; change both sides together.
 - The phone's hardware volume buttons reach the app through `expo/plugins/phone-volume-keys.js`, which patches Android's MainActivity to emit a device event that `expo/lib/volumeKeys.ts` listens for. Why: no package needed, and the phone's own volume stays untouched.
+- Media keys are real key presses posted by the helper (CGEvent), which macOS allows only with Accessibility access; the helper reports that as `keys` in its status so the app can say so. Why: left/space/right must reach whichever app is in front.

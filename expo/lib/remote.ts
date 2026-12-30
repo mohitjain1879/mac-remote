@@ -13,6 +13,8 @@ export type MacStatus = {
   muted: boolean;
   /** 0-100, or null when the helper cannot read the built-in screen's level. */
   brightness: number | null;
+  /** False while the Mac still refuses key presses from the helper (Accessibility is off); missing on older helpers. */
+  keys?: boolean | null;
 };
 
 /** The phone's own volume buttons. */
@@ -25,7 +27,16 @@ export function actionForKey(key: VolumeKey): Action {
   return key === "up" ? "volume/up" : "volume/down";
 }
 
-export type Action = "volume/up" | "volume/down" | "volume/mute" | "brightness/up" | "brightness/down";
+export type Action =
+  | "volume/up"
+  | "volume/down"
+  | "volume/mute"
+  | "brightness/up"
+  | "brightness/down"
+  // The helper presses the Mac's left arrow, space and right arrow keys for these.
+  | "media/rewind"
+  | "media/playpause"
+  | "media/forward";
 
 /** Turns what a person types ("192.168.1.20", "Mohits-MacBook.local:8765/") into the helper's base URL, or null. */
 export function normalizeAddress(input: string): string | null {
@@ -64,6 +75,9 @@ export function predict(status: MacStatus, action: Action): MacStatus {
       return status.brightness === null
         ? status
         : { ...status, brightness: clamp(Math.round(status.brightness - 100 / SEGMENTS)) };
+    default:
+      // Media keys change nothing the phone shows.
+      return status;
   }
 }
 

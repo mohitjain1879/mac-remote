@@ -63,3 +63,9 @@ test("the phone's volume buttons do the same as the on-screen volume keys", () =
   expect(actionForKey("up")).toBe("volume/up");
   expect(actionForKey("down")).toBe("volume/down");
 });
+
+test("media keys leave the shown levels alone", () => {
+  for (const action of ["media/rewind", "media/playpause", "media/forward"] as const) {
+    expect(predict(base, action)).toEqual(base);
+  }
+});

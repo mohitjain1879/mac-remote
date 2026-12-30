@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen brightness.
+"""Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen
+brightness, and press the left arrow, space and right arrow keys to rewind, play/pause and skip forward.
 
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
@@ -126,9 +127,83 @@ class Brightness:
 brightness = Brightness()
 
 
+# ---- media keys (left arrow, space, right arrow) ------------------------
+
+MEDIA_KEYS = {"rewind": 123, "playpause": 49, "forward": 124}  # left arrow, space, right arrow
+
+
+class Keys:
+    """Presses a keyboard key, as if typed on the Mac. macOS only lets this through once the helper
+    is switched on under Privacy & Security > Accessibility."""
+
+    def __init__(self):
+        self.app = None
+        self.cf = None
+        self.asked = False
+        try:
+            app = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+            cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+            app.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+            app.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+            app.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+            app.AXIsProcessTrusted.restype = ctypes.c_bool
+            app.AXIsProcessTrustedWithOptions.restype = ctypes.c_bool
+            app.AXIsProcessTrustedWithOptions.argtypes = [ctypes.c_void_p]
+            cf.CFRelease.argtypes = [ctypes.c_void_p]
+            cf.CFDictionaryCreate.restype = ctypes.c_void_p
+            cf.CFDictionaryCreate.argtypes = [
+                ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p),
+                ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p,
+            ]
+            self.app, self.cf = app, cf
+        except Exception:
+            self.app = None
+
+    def allowed(self):
+        """True or False once macOS can tell us; None when it cannot be checked."""
+        if not self.app:
+            return None
+        return bool(self.app.AXIsProcessTrusted())
+
+    def ask(self):
+        """Makes macOS show its own "allow in Accessibility" window, once per run."""
+        if self.asked:
+            return
+        self.asked = True
+        try:
+            key = ctypes.c_void_p.in_dll(self.app, "kAXTrustedCheckOptionPrompt")
+            yes = ctypes.c_void_p.in_dll(self.cf, "kCFBooleanTrue")
+            key_rules = ctypes.addressof(ctypes.c_char.in_dll(self.cf, "kCFTypeDictionaryKeyCallBacks"))
+            value_rules = ctypes.addressof(ctypes.c_char.in_dll(self.cf, "kCFTypeDictionaryValueCallBacks"))
+            options = self.cf.CFDictionaryCreate(
+                None, (ctypes.c_void_p * 1)(key.value), (ctypes.c_void_p * 1)(yes.value), 1, key_rules, value_rules
+            )
+            self.app.AXIsProcessTrustedWithOptions(options)
+            self.cf.CFRelease(options)
+        except Exception as error:
+            print(f"could not ask for Accessibility permission: {error}", file=sys.stderr, flush=True)
+
+    def press(self, code):
+        if not self.app:
+            osascript(f'tell application "System Events" to key code {code}')
+            return
+        if not self.allowed():
+            self.ask()
+            return
+        for down in (True, False):
+            event = self.app.CGEventCreateKeyboardEvent(None, code, down)
+            if event:
+                self.app.CGEventPost(0, event)  # 0 = as if from the keyboard itself
+                self.cf.CFRelease(event)
+
+
+keys = Keys()
+
+
 def status():
     volume, muted = read_volume()
-    return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read()}
+    return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
+            "keys": keys.allowed()}
 
 
 ACTIONS = {
@@ -137,6 +212,9 @@ ACTIONS = {
     "/volume/mute": toggle_mute,
     "/brightness/up": lambda: brightness.step(1),
     "/brightness/down": lambda: brightness.step(-1),
+    "/media/rewind": lambda: keys.press(MEDIA_KEYS["rewind"]),
+    "/media/playpause": lambda: keys.press(MEDIA_KEYS["playpause"]),
+    "/media/forward": lambda: keys.press(MEDIA_KEYS["forward"]),
 }
 
 

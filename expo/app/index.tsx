@@ -239,6 +239,42 @@ export default function RemoteScreen() {
                   />
                 </View>
               </View>
+
+              <View className="gap-item">
+                <Text className="text-[15px] font-medium text-muted-foreground">Media</Text>
+                {status?.keys === false ? (
+                  <Text className="text-[13px] text-muted-foreground">
+                    Your Mac is asking to allow these keys. On the Mac, open System Settings, Privacy & Security,
+                    Accessibility and switch on python3.
+                  </Text>
+                ) : null}
+                <View className="flex-row gap-item pt-inline">
+                  <Keycap
+                    legend="Rewind"
+                    symbol="backward"
+                    android="fast_rewind"
+                    accessibilityLabel="Rewind"
+                    onPress={() => press("media/rewind")}
+                    height={104}
+                  />
+                  <Keycap
+                    legend="Play / Pause"
+                    symbol="playpause"
+                    android="play_pause"
+                    accessibilityLabel="Play or pause"
+                    onPress={() => press("media/playpause")}
+                    height={104}
+                  />
+                  <Keycap
+                    legend="Forward"
+                    symbol="forward"
+                    android="fast_forward"
+                    accessibilityLabel="Forward"
+                    onPress={() => press("media/forward")}
+                    height={104}
+                  />
+                </View>
+              </View>
             </View>
           </>
         )}
