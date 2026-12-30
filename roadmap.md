@@ -12,3 +12,6 @@
 - [x] Bluetooth switching moved into a small "Mac Remote" app so the Mac asks for Bluetooth access; helper v9 saved in Files.
 - [x] Bluetooth state is now read through the "Mac Remote" app too (python3 always saw "off", so every tap asked for "on"); helper v10 saved in Files.
 - [ ] Bluetooth switch on the real Mac — waits on the user installing helper v10.
+- [x] GitHub layout (android-app, mac-app) and setup guide prepared; saved in Files as Mac-Remote-github.zip.
+- [ ] Publish to GitHub — waits on the user connecting GitHub (declined once) or uploading the folder themselves.
+- [ ] Add mac-remote.apk to android-app — waits on the user downloading it with Install > Try on Android and sending it here.
