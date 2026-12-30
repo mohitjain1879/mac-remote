@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen
 brightness, switch Bluetooth on and off, press media keys, move and click the cursor, scroll, zoom,
-switch desktops, and type from the phone.
+switch desktops, type from the phone, wake the screen and unlock it after the phone's fingerprint check.
 
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
 """
 import ctypes
+import getpass
+import hmac
 import json
 import math
 import os
@@ -628,6 +630,229 @@ class Bluetooth:
 bluetooth = Bluetooth()
 
 
+# ---- wake and unlock ----------------------------------------------------
+
+UNLOCK_KEY_FILE = os.path.join(HOME, "unlock-key")
+UNLOCK_WINDOW_FILE = os.path.join(HOME, "unlock-window")
+UNLOCK_SERVICE = "Mac Remote unlock"  # the Keychain item install.sh --unlock saves the password under
+UNLOCK_WINDOW_SECONDS = 120
+UNLOCK_NONCE_SECONDS = 30
+UNLOCK_MAX_FAILURES = 3
+UNLOCK_WAIT_SECONDS = 4.0
+WAKE_SETTLE_SECONDS = 1.2
+
+
+def wake():
+    """Lights the screen up, as if someone touched the Mac. A sleeping screen ignores posted keys."""
+    process = subprocess.Popen(["/usr/bin/caffeinate", "-u", "-t", "2"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=process.wait, daemon=True).start()
+
+
+def screen_locked():
+    """True while the lock screen is showing, False when the Mac is unlocked, None when macOS will not say."""
+    app, cf = keys.app, keys.cf
+    if not app:
+        return None
+    try:
+        app.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+        cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+        cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        cf.CFDictionaryGetValue.restype = ctypes.c_void_p
+        cf.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        cf.CFBooleanGetValue.restype = ctypes.c_bool
+        cf.CFBooleanGetValue.argtypes = [ctypes.c_void_p]
+        session = app.CGSessionCopyCurrentDictionary()
+        if not session:
+            return None
+        key = cf.CFStringCreateWithCString(None, b"CGSSessionScreenIsLocked", 0x08000100)
+        try:
+            value = cf.CFDictionaryGetValue(session, key)  # the key is missing while unlocked
+            return bool(value and cf.CFBooleanGetValue(value))
+        finally:
+            cf.CFRelease(key)
+            cf.CFRelease(session)
+    except Exception:
+        return None
+
+
+class NotSetUp(Exception):
+    """Fingerprint unlock has no saved password, no registered phone, or no open registration window."""
+
+
+class Refused(Exception):
+    """The phone's proof was wrong or too old."""
+
+
+class Unlock:
+    """Types the Mac's password into the lock screen once the phone proves it passed its fingerprint check.
+
+    The password stays in this Mac's Keychain. The phone holds a random key behind its fingerprint and
+    proves it with an HMAC over a single-use nonce, so neither the password nor the key crosses the
+    network at unlock time and a recorded request cannot be replayed. Nothing here logs the password."""
+
+    def __init__(self):
+        self.nonce = None  # (value, expires)
+        self.failures = 0
+        self.busy = threading.Lock()
+
+    def key(self):
+        try:
+            with open(UNLOCK_KEY_FILE) as f:
+                value = f.read().strip()
+        except OSError:
+            return None
+        return value if re.fullmatch(r"[0-9a-f]{64}", value) else None
+
+    def ready(self):
+        return self.key() is not None
+
+    def window_open(self):
+        try:
+            with open(UNLOCK_WINDOW_FILE) as f:
+                return float(f.read().strip()) > time.time()
+        except (OSError, ValueError):
+            return False
+
+    def open_window(self):
+        os.makedirs(HOME, exist_ok=True)
+        self.write(UNLOCK_WINDOW_FILE, str(time.time() + UNLOCK_WINDOW_SECONDS))
+
+    @staticmethod
+    def write(path, text):
+        handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(handle, "w") as f:
+            f.write(text)
+        os.chmod(path, 0o600)
+
+    def forget(self):
+        self.nonce = None
+        for path in (UNLOCK_KEY_FILE, UNLOCK_WINDOW_FILE):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def password(self):
+        result = subprocess.run(["/usr/bin/security", "find-generic-password", "-a", getpass.getuser(),
+                                 "-s", UNLOCK_SERVICE, "-w"], capture_output=True, text=True, timeout=10)
+        text = result.stdout.rstrip("\n")
+        return text if result.returncode == 0 and text else None
+
+    def register(self, key):
+        """Accepts the phone's key, only inside the two minutes after `install.sh --unlock`."""
+        if not self.window_open() or self.password() is None:
+            raise NotSetUp("Run install.sh --unlock on the Mac first")
+        self.write(UNLOCK_KEY_FILE, key)
+        try:
+            os.unlink(UNLOCK_WINDOW_FILE)
+        except OSError:
+            pass
+        self.failures = 0
+        print("unlock: a phone was registered for fingerprint unlock", flush=True)
+        # Bring up macOS's one-time question about System Events now, while someone is at the Mac;
+        # it is the second way of typing and cannot be answered from the lock screen.
+        threading.Thread(target=lambda: subprocess.run(
+            ["/usr/bin/osascript", "-e", 'tell application "System Events" to count processes'],
+            capture_output=True, timeout=60), daemon=True).start()
+
+    def challenge(self):
+        if not self.ready():
+            raise NotSetUp("No phone is registered")
+        self.nonce = (secrets.token_hex(16), time.time() + UNLOCK_NONCE_SECONDS)
+        return self.nonce[0]
+
+    def failed(self, why):
+        self.failures += 1
+        print(f"unlock: failed ({why}), {self.failures} of {UNLOCK_MAX_FAILURES}", file=sys.stderr, flush=True)
+        if self.failures >= UNLOCK_MAX_FAILURES:
+            self.forget()
+            self.failures = 0
+            print("unlock: switched off after repeated failures; run install.sh --unlock to set it up again",
+                  file=sys.stderr, flush=True)
+
+    def type_with_keys(self, password):
+        with lock:
+            keys.type_text(0, password)
+            keys.press(RETURN_KEY, 0)
+
+    def type_with_system_events(self, password):
+        quoted = password.replace("\\", "\\\\").replace('"', '\\"')
+        script = f'tell application "System Events"\nkeystroke "{quoted}"\nkey code {RETURN_KEY}\nend tell\n'
+        # The script goes in through stdin: arguments of a running command are visible to other programs.
+        result = subprocess.run(["/usr/bin/osascript", "-"], input=script, capture_output=True, text=True, timeout=10)
+        if result.returncode != 0:
+            raise RuntimeError("System Events refused")
+
+    def wait_unlocked(self):
+        deadline = time.time() + UNLOCK_WAIT_SECONDS
+        while time.time() < deadline:
+            if screen_locked() is False:
+                return True
+            time.sleep(0.2)
+        return False
+
+    def unlock(self, nonce, proof):
+        if not self.busy.acquire(blocking=False):
+            raise RuntimeError("An unlock is already running")
+        try:
+            key = self.key()
+            if not key:
+                raise NotSetUp("No phone is registered")
+            saved, self.nonce = self.nonce, None  # a nonce is good for one try
+            if not saved or saved[1] < time.time() or not hmac.compare_digest(saved[0], nonce):
+                raise Refused("That request was too old")
+            expected = hmac.new(bytes.fromhex(key), saved[0].encode(), "sha256").hexdigest()
+            if not hmac.compare_digest(expected, proof):
+                self.failed("the phone's proof did not match")
+                raise Refused("The phone's proof did not match")
+            wake()
+            if screen_locked() is not True:
+                return  # the password is only ever typed into the lock screen
+            pointer.check()
+            password = self.password()
+            if password is None:
+                raise NotSetUp("The saved password is missing from the Keychain")
+            time.sleep(WAKE_SETTLE_SECONDS)
+            for route in (self.type_with_keys, self.type_with_system_events):
+                if screen_locked() is not True:
+                    break
+                try:
+                    route(password)
+                except Exception as error:  # the message could quote the script, so only its kind is logged
+                    print(f"unlock: {route.__name__} failed ({type(error).__name__})", file=sys.stderr, flush=True)
+                    continue
+                if self.wait_unlocked():
+                    break
+            if screen_locked() is not False:
+                self.failed("the Mac stayed locked")
+                raise RuntimeError("The Mac stayed locked")
+            self.failures = 0
+            print("unlock: the Mac was unlocked from the phone", flush=True)
+        finally:
+            self.busy.release()
+
+
+unlock = Unlock()
+
+
+def unlock_payload(data):
+    if not isinstance(data, dict) or set(data) != {"nonce", "proof"}:
+        raise ValueError("Expected nonce and proof")
+    nonce, proof = data["nonce"], data["proof"]
+    if not all(isinstance(v, str) and v.isascii() for v in (nonce, proof)) or \
+            not re.fullmatch(r"[0-9a-f]{32}", nonce) or not re.fullmatch(r"[0-9a-f]{64}", proof):
+        raise ValueError("Invalid proof")
+    return nonce, proof
+
+
+def register_payload(data):
+    if not isinstance(data, dict) or set(data) != {"key"} or not isinstance(data["key"], str) or \
+            not re.fullmatch(r"[0-9a-f]{64}", data["key"]):
+        raise ValueError("Invalid key")
+    return (data["key"],)
+
+
 def test_media():
     """Exercise the Mac's key path directly, without a phone or network request."""
     print("Mac Remote media-key test")
@@ -647,7 +872,8 @@ def test_media():
 def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
-            "keys": keys.allowed(), "pointer": True, "keyboard": True, "gestures": True, "bluetooth": bluetooth.read()}
+            "keys": keys.allowed(), "pointer": True, "keyboard": True, "gestures": True, "bluetooth": bluetooth.read(),
+            "wake": True, "locked": screen_locked(), "unlock": unlock.ready()}
 
 
 ACTIONS = {
@@ -668,7 +894,8 @@ INPUT_PATHS = {"/pointer/move", "/pointer/scroll", "/pointer/left", "/pointer/do
                "/pointer/swiperight", "/media/fullscreen", "/keyboard/type"}
 # Routes that carry a body: (largest size in bytes, parser)
 BODIES = {"/pointer/move": (256, movement_payload), "/pointer/scroll": (256, movement_payload),
-          "/keyboard/type": (8192, typing_payload)}
+          "/keyboard/type": (8192, typing_payload),
+          "/unlock": (256, unlock_payload), "/unlock/register": (256, register_payload)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -704,6 +931,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return
+        if self.path == "/unlock/challenge":
+            try:
+                return self.reply(200, {"nonce": unlock.challenge()})
+            except NotSetUp:
+                return self.reply(409, {"ok": False, "error": "not set up"})
         if self.path != "/status":
             return self.reply(404, {"error": "not found"})
         with lock:
@@ -712,18 +944,35 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
+        data = None
+        parse = BODIES.get(self.path)
+        if parse:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= parse[0]:
+                    raise ValueError("Invalid payload size")
+                self.connection.settimeout(3)
+                data = parse[1](json.loads(self.rfile.read(length)))
+            except (ValueError, OSError):
+                return self.reply(400, {"ok": False, "error": "invalid input"})
+        if self.path in ("/wake", "/unlock", "/unlock/register"):
+            # These wait on the Mac, so they stay outside the shared lock; nothing sent here is logged.
+            try:
+                if self.path == "/wake":
+                    wake()
+                elif self.path == "/unlock":
+                    unlock.unlock(*data)
+                else:
+                    unlock.register(*data)
+                return self.reply(200, {"ok": True, "locked": screen_locked()})
+            except NotSetUp:
+                return self.reply(410 if self.path == "/unlock/register" else 409, {"ok": False, "error": "not set up"})
+            except Refused:
+                return self.reply(422, {"ok": False, "error": "refused"})
+            except Exception as error:
+                print(f"{self.path} failed: {error}", file=sys.stderr, flush=True)
+                return self.reply(403 if isinstance(error, PermissionError) else 500, {"ok": False, "error": "failed"})
         if self.path in INPUT_PATHS:
-            data = None
-            parse = BODIES.get(self.path)
-            if parse:
-                try:
-                    length = int(self.headers.get("Content-Length", "0"))
-                    if not 0 < length <= parse[0]:
-                        raise ValueError("Invalid payload size")
-                    self.connection.settimeout(3)
-                    data = parse[1](json.loads(self.rfile.read(length)))
-                except (ValueError, OSError):
-                    return self.reply(400, {"ok": False, "error": "invalid input"})
             kind = self.path.rsplit("/", 1)[1]
             with lock:
                 try:
@@ -777,6 +1026,15 @@ def main():
     if "--bluetooth" in sys.argv:
         arg = sys.argv[sys.argv.index("--bluetooth") + 1:][:1]
         bluetooth_child({"on": True, "off": False}.get(arg[0] if arg else "read"))
+        return
+    if "--unlock-window" in sys.argv:
+        if unlock.password() is None:
+            print("The password was not saved in the Keychain.", file=sys.stderr)
+            sys.exit(1)
+        unlock.open_window()
+        return
+    if "--unlock-forget" in sys.argv:
+        unlock.forget()
         return
     if "--test-media" in sys.argv:
         test_media()

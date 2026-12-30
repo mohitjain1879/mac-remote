@@ -6,7 +6,10 @@ import { clampSensitivity, type PointerCommand, SENSITIVITY_DEFAULT } from "./po
 export type Pairing = { base: string; code: string; name?: string };
 
 /** Why a request to the Mac failed: it could not be reached, the code is wrong, or it locked this phone out. */
-export type MacFailure = "unreachable" | "badcode" | "locked" | "unsupported" | "denied" | "control";
+export type MacFailure =
+  | "unreachable" | "badcode" | "locked" | "unsupported" | "denied" | "control"
+  /** Fingerprint unlock: not set up on the Mac, its two-minute setup window is closed, or the Mac refused this phone. */
+  | "notsetup" | "closed" | "refused";
 
 export class MacError extends Error {
   constructor(public kind: MacFailure) {
@@ -17,6 +20,8 @@ export class MacError extends Error {
 const KEY = "mac-remote:pairing";
 const SPEED_KEY = "mac-remote:cursor-speed";
 const TIMEOUT_MS = 3000;
+/** Unlocking waits for the Mac to wake, type and confirm. */
+const UNLOCK_TIMEOUT_MS = 15000;
 
 export async function loadPairing(): Promise<Pairing | null> {
   try {
@@ -32,12 +37,12 @@ export async function savePairing(pairing: Pairing | null): Promise<void> {
   else await AsyncStorage.removeItem(KEY);
 }
 
-async function request<T>(pairing: Pairing, path: string, method: "GET" | "POST", body?: object, signal?: AbortSignal): Promise<T> {
+async function request<T>(pairing: Pairing, path: string, method: "GET" | "POST", body?: object, signal?: AbortSignal, timeout = TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) controller.abort();
   signal?.addEventListener("abort", abort);
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
   let response: Response;
   try {
     response = await fetch(`${pairing.base}/${path}`, {
@@ -57,6 +62,9 @@ async function request<T>(pairing: Pairing, path: string, method: "GET" | "POST"
   if (response.status === 404) throw new MacError("unsupported");
   if (response.status === 403) throw new MacError("denied");
   if (response.status === 500) throw new MacError("control");
+  if (response.status === 409) throw new MacError("notsetup");
+  if (response.status === 410) throw new MacError("closed");
+  if (response.status === 422) throw new MacError("refused");
   if (!response.ok) throw new MacError("unreachable");
   try {
     return (await response.json()) as T;
@@ -82,6 +90,25 @@ export async function sendPointer(pairing: Pairing, command: PointerCommand, sig
       ? { backspaces: command.backspaces, text: command.text }
       : undefined;
   await request(pairing, path, "POST", body, signal);
+}
+
+/** Lights the Mac's screen up. */
+export async function wakeMac(pairing: Pairing): Promise<void> {
+  await request(pairing, "wake", "POST");
+}
+
+/** A single-use value from the Mac that the phone signs to prove it holds the unlock key. */
+export async function unlockChallenge(pairing: Pairing): Promise<string> {
+  return (await request<{ nonce: string }>(pairing, "unlock/challenge", "GET")).nonce;
+}
+
+/** Never retried: each call is one attempt at the Mac's lock screen. */
+export async function unlockMac(pairing: Pairing, nonce: string, proof: string): Promise<void> {
+  await request(pairing, "unlock", "POST", { nonce, proof }, undefined, UNLOCK_TIMEOUT_MS);
+}
+
+export async function registerUnlock(pairing: Pairing, key: string): Promise<void> {
+  await request(pairing, "unlock/register", "POST", { key });
 }
 
 /** The touchpad's cursor speed is kept on the phone. */

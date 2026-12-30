@@ -15,7 +15,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Keycap } from "@/components/Keycap";
 import { LevelMeter } from "@/components/LevelMeter";
 import { PairForm } from "@/components/PairForm";
+import { UnlockSetup } from "@/components/UnlockSetup";
 import { Text } from "@/components/ui/Text";
+import { WakeButton } from "@/components/WakeButton";
 import { readable } from "@/lib/layout";
 import { getStatus, loadPairing, MacError, type MacFailure, type Pairing, savePairing, sendAction } from "@/lib/mac";
 import { type Action, actionForKey, type MacStatus, predict } from "@/lib/remote";
@@ -40,6 +42,9 @@ const linkText: Record<Link, string> = {
   unsupported: "Update the Mac helper",
   denied: "Allow Accessibility on your Mac, then restart the helper",
   control: "Your Mac could not send the click",
+  notsetup: "Fingerprint unlock is not set up",
+  closed: "Fingerprint unlock is not set up",
+  refused: "Your Mac refused this phone",
 };
 
 export default function RemoteScreen() {
@@ -142,7 +147,7 @@ export default function RemoteScreen() {
         }}
       >
         {showForm ? (
-          <View className="flex-1 justify-center">
+          <View className="flex-1 justify-center gap-group">
             <PairForm
               current={pairing}
               onCancel={pairing ? () => setEditing(false) : undefined}
@@ -154,6 +159,7 @@ export default function RemoteScreen() {
                 setEditing(false);
               }}
             />
+            {pairing && editing ? <UnlockSetup pairing={pairing} /> : null}
           </View>
         ) : (
           <>
@@ -182,6 +188,7 @@ export default function RemoteScreen() {
                   <Text className="text-[15px] font-semibold text-foreground">Retry</Text>
                 </Pressable>
               ) : null}
+              <WakeButton pairing={pairing} status={status} onDone={() => pairing && run(pairing)} />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Open touchpad"

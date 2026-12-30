@@ -16,3 +16,5 @@
 - [x] Two-finger scroll and three-finger swipes (up, left, right) on the touchpad; helper v11 saved in Files.
 - [ ] Scroll and swipes on the real phone and Mac — waits on the user installing helper v11 and the updated app.
 - [ ] APK on GitHub — waits on the user downloading it with Install and adding it to the repo's Releases.
+- [x] Wake icon and fingerprint unlock (password in the Mac's Keychain, phone key behind its fingerprint); helper v12 saved in Files.
+- [ ] Wake and fingerprint unlock on the real phone and Mac — waits on the user installing helper v12 and the new phone app, then running `install.sh --unlock`. Unverified: that macOS accepts typed keys on the lock screen, and that the Mac stays reachable while locked.

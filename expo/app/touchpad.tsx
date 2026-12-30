@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SpeedSlider } from "@/components/SpeedSlider";
 import { Text } from "@/components/ui/Text";
+import { WakeButton } from "@/components/WakeButton";
 import { tick } from "@/lib/haptics";
 import { getStatus, loadPairing, MacError, type MacFailure, type Pairing, loadSensitivity, saveSensitivity, sendAction, sendPointer } from "@/lib/mac";
 import { DOUBLE_TAP_MS, HOLD_MS, PointerQueue, type PointerClick, type PointerSwipe, type PointerZoom, recognizedClick, SCROLL_SPEED, SENSITIVITY_DEFAULT, swipeDirection, TAP_DISTANCE, textEdit, TwoFingers, ZoomTracker } from "@/lib/pointer";
@@ -24,6 +25,9 @@ const failures: Record<MacFailure, string> = {
   unsupported: "Install the updated Mac helper to use the touchpad.",
   denied: "Allow python3 in Accessibility on your Mac, then restart the helper.",
   control: "Your Mac could not move or click. Check the helper on your Mac.",
+  notsetup: "Fingerprint unlock is not set up.",
+  closed: "Fingerprint unlock is not set up.",
+  refused: "Your Mac refused this phone.",
 };
 
 export default function TouchpadScreen() {
@@ -39,6 +43,7 @@ export default function TouchpadScreen() {
   const [canType, setCanType] = useState(true);
   // False on an older Mac helper, which cannot scroll or take three-finger swipes.
   const [canScroll, setCanScroll] = useState(true);
+  const [lockState, setLockState] = useState<{ locked?: boolean | null; unlock?: boolean } | null>(null);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
@@ -106,6 +111,7 @@ export default function TouchpadScreen() {
           setName(status.name);
           setCanType(!!status.keyboard);
           setCanScroll(!!status.gestures);
+          setLockState({ locked: status.locked, unlock: status.unlock });
           setLink(!status.pointer ? "unsupported" : status.keys === false ? "denied" : "ok");
         }
       } catch (error) { failed(error); }
@@ -215,6 +221,7 @@ export default function TouchpadScreen() {
           <SymbolView {...symbolProps("chevron.left", { android: "arrow_back" })} size={24} tintColor={colors.foreground} />
         </Pressable>
         <Text className="flex-1 text-[22px] font-semibold text-foreground">Touchpad</Text>
+        <WakeButton pairing={pairing} status={lockState} onDone={() => checkRef.current()} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={typing ? "Hide keyboard" : "Type on your Mac"}

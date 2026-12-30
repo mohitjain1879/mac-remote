@@ -23,6 +23,12 @@ export type MacStatus = {
   gestures?: boolean;
   /** Whether the Mac's Bluetooth is on; null when macOS will not say, missing on older helpers. */
   bluetooth?: boolean | null;
+  /** Present on helpers that can wake the screen. */
+  wake?: boolean;
+  /** Whether the Mac is showing its lock screen; null when macOS will not say, missing on older helpers. */
+  locked?: boolean | null;
+  /** Whether a phone is registered on the Mac for fingerprint unlock. */
+  unlock?: boolean;
 };
 
 /** The phone's own volume buttons. */

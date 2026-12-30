@@ -93,3 +93,19 @@ bash ~/Downloads/mac-remote-helper/uninstall.sh
   being. If macOS kept Bluetooth as it was, switch Mac Remote on under System Settings > Privacy &
   Security > Bluetooth; the helper opens that page when access was refused.
 - Switching Bluetooth off disconnects Bluetooth keyboards, mice and headphones from the Mac.
+
+## Wake and fingerprint unlock
+
+- The first icon at the top of the app wakes the Mac's screen (`caffeinate -u`, part of macOS). A sleeping
+  screen ignores the arrow, Space and Return keys the helper presses, which is why this is its own button.
+- To unlock with the phone's fingerprint, run `bash ~/Downloads/mac-remote-helper/install.sh --unlock`,
+  type your Mac password twice (it goes into the Mac's Keychain and nowhere else), then within two minutes
+  tap Settings > Set up fingerprint unlock in the app and touch the sensor.
+- From then on the icon is a padlock while the Mac is locked: tap it, touch the sensor, and the helper
+  types the password into the lock screen and presses Return. It never types it anywhere else.
+- If the Mac asks whether python3 may control System Events, click Allow: that is the helper's second
+  way of typing when the first is refused on the lock screen.
+- Three failed unlocks in a row switch it off until you run the `--unlock` line again. Lines starting with
+  "unlock:" in `~/.mac-remote/helper.log` say what happened; the password is never written there.
+- A MacBook in deep sleep (lid closed, or long on battery) switches Wi-Fi off and cannot be reached.
+- Remove it with `bash ~/Downloads/mac-remote-helper/install.sh --forget-unlock`.

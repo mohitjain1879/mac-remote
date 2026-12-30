@@ -7,6 +7,13 @@ DIR="$HOME/.mac-remote"
 LABEL="app.macremote.helper"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
+if [ "$1" = "--forget-unlock" ]; then
+  security delete-generic-password -a "$USER" -s "Mac Remote unlock" >/dev/null 2>&1 || true
+  [ -f "$DIR/macremote.py" ] && /usr/bin/python3 "$DIR/macremote.py" --unlock-forget
+  echo "Fingerprint unlock removed: the saved password and the phone's registration are gone."
+  exit 0
+fi
+
 if ! xcode-select -p >/dev/null 2>&1; then
   echo "macOS needs Apple's Command Line Tools first. A window will open: click Install,"
   echo "wait for it to finish, then run this command again."
@@ -105,3 +112,20 @@ echo "Type these into the Mac Remote app on your phone:"
 echo "  Address:  ${IP:-(not on Wi-Fi: connect, then run this again)}"
 [ -n "$NAME" ] && echo "            (if that ever stops working, try $NAME.local)"
 echo "  Code:     $CODE"
+
+if [ "$1" = "--unlock" ]; then
+  echo
+  echo "Fingerprint unlock"
+  echo "Type the password you use to unlock this Mac (nothing shows while you type), then once more."
+  echo "It is saved in this Mac's Keychain. It is never sent to the phone."
+  if security add-generic-password -U -a "$USER" -s "Mac Remote unlock" -T /usr/bin/security -w \
+     && /usr/bin/python3 "$DIR/macremote.py" --unlock-window; then
+    echo
+    echo "Saved. Within the next two minutes, on the phone:"
+    echo "  open Mac Remote, tap the Settings icon, then \"Set up fingerprint unlock\" and touch the sensor."
+    echo "If the Mac then asks whether python3 may control System Events, click Allow."
+    echo "To remove it later:  bash $HERE/install.sh --forget-unlock"
+  else
+    echo "The password was not saved, so fingerprint unlock is not set up. Run this again to retry."
+  fi
+fi

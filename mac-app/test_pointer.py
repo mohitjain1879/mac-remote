@@ -1,4 +1,9 @@
+import contextlib
+import hmac
 import http.client
+import io
+import os
+import tempfile
 import importlib.util
 import json
 import threading
@@ -237,6 +242,111 @@ class BluetoothTests(unittest.TestCase):
                 self.assertEqual(request("0000")[0], 401); toggle.assert_not_called()
                 code, body = request("1234")
                 self.assertEqual(code, 200); toggle.assert_called_once(); self.assertIs(body["bluetooth"], False)
+        finally:
+            server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
+
+class UnlockTests(unittest.TestCase):
+    KEY = "ab" * 32
+    PASSWORD = "s3cret pass"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        base = Path(self.dir.name)
+        self.patches = [patch.object(m, "UNLOCK_KEY_FILE", str(base / "key")),
+                        patch.object(m, "UNLOCK_WINDOW_FILE", str(base / "window")),
+                        patch.object(m, "HOME", str(base)),
+                        patch.object(m, "wake"), patch.object(m.time, "sleep"),
+                        patch.object(m.pointer, "check"), patch.object(m.subprocess, "run")]
+        for item in self.patches: item.start()
+        self.u = m.Unlock()
+        self.typed = []
+        self.u.password = lambda: self.PASSWORD
+        self.u.type_with_keys = lambda password: self.typed.append(("keys", password))
+        self.u.type_with_system_events = lambda password: self.typed.append(("events", password))
+        self.u.wait_unlocked = lambda: False
+
+    def tearDown(self):
+        for item in self.patches: item.stop()
+        self.dir.cleanup()
+
+    def proof(self, nonce, key=None):
+        return hmac.new(bytes.fromhex(key or self.KEY), nonce.encode(), "sha256").hexdigest()
+
+    def registered(self):
+        self.u.open_window(); self.u.register(self.KEY)
+
+    def test_a_phone_can_only_register_in_the_window_the_installer_opens(self):
+        with self.assertRaises(m.NotSetUp): self.u.register(self.KEY)
+        self.assertFalse(self.u.ready())
+        self.registered(); self.assertTrue(self.u.ready())
+        self.assertEqual(os.stat(m.UNLOCK_KEY_FILE).st_mode & 0o777, 0o600)
+        with self.assertRaises(m.NotSetUp): self.u.register("cd" * 32)  # the window closes after one phone
+        self.assertEqual(self.u.key(), self.KEY)
+
+    def test_the_password_is_typed_only_into_the_lock_screen(self):
+        self.registered()
+        with patch.object(m, "screen_locked", return_value=False):
+            nonce = self.u.challenge(); self.u.unlock(nonce, self.proof(nonce))
+        with patch.object(m, "screen_locked", return_value=None):
+            nonce = self.u.challenge(); self.u.unlock(nonce, self.proof(nonce))
+        self.assertEqual(self.typed, [])
+        states = iter([True, True, False, False])  # locked, still locked before typing, then unlocked
+        self.u.wait_unlocked = lambda: True
+        with patch.object(m, "screen_locked", side_effect=lambda: next(states)):
+            nonce = self.u.challenge(); self.u.unlock(nonce, self.proof(nonce))
+        self.assertEqual(self.typed, [("keys", self.PASSWORD)])
+
+    def test_a_proof_works_once_and_three_failures_switch_unlock_off(self):
+        self.registered()
+        with patch.object(m, "screen_locked", return_value=True):
+            nonce = self.u.challenge()
+            with self.assertRaises(m.Refused): self.u.unlock("0" * 32, self.proof("0" * 32))  # not the nonce handed out
+            with self.assertRaises(m.Refused): self.u.unlock(nonce, self.proof(nonce))        # and it is used up now
+            self.assertTrue(self.u.ready()); self.assertEqual(self.typed, [])
+            for _ in range(3):
+                nonce = self.u.challenge()
+                with self.assertRaises(m.Refused): self.u.unlock(nonce, self.proof(nonce, "cd" * 32))
+            self.assertFalse(self.u.ready()); self.assertEqual(self.typed, [])
+            with self.assertRaises(m.NotSetUp): self.u.challenge()
+
+    def test_a_mac_that_stays_locked_tries_both_ways_and_never_logs_the_password(self):
+        self.registered()
+        out = io.StringIO()
+        with patch.object(m, "screen_locked", return_value=True), contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+            nonce = self.u.challenge()
+            with self.assertRaises(RuntimeError): self.u.unlock(nonce, self.proof(nonce))
+        self.assertEqual([kind for kind, _ in self.typed], ["keys", "events"])
+        self.assertNotIn(self.PASSWORD, out.getvalue()); self.assertNotIn(self.KEY, out.getvalue())
+
+    def test_the_second_way_passes_the_password_through_stdin_not_arguments(self):
+        u = m.Unlock()
+        with patch.object(m.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            u.type_with_system_events('a"b\\c')
+        self.assertNotIn('a"b', " ".join(run.call_args.args[0]))
+        self.assertIn('keystroke "a\\"b\\\\c"', run.call_args.kwargs["input"])
+
+    def test_http_wake_and_unlock_need_the_code_and_report_each_outcome(self):
+        server = m.ThreadingHTTPServer(("127.0.0.1", 0), m.Handler)
+        server.code = "1234"
+        thread = threading.Thread(target=server.serve_forever); thread.start()
+        def request(method, path, body=None, code="1234"):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+            conn.request(method, path, json.dumps(body) if body else None, {"X-Pair-Code": code})
+            response = conn.getresponse(); result = (response.status, json.loads(response.read())); conn.close(); return result
+        try:
+            with patch.object(m, "unlock", self.u), patch.object(m, "screen_locked", return_value=False):
+                self.assertEqual(request("POST", "/wake", code="0000")[0], 401); m.wake.assert_not_called()
+                self.assertEqual(request("POST", "/wake"), (200, {"ok": True, "locked": False})); m.wake.assert_called_once()
+                self.assertEqual(request("GET", "/unlock/challenge")[0], 409)
+                self.assertEqual(request("POST", "/unlock/register", {"key": self.KEY})[0], 410)
+                self.assertEqual(request("POST", "/unlock/register", {"key": "short"})[0], 400)
+                self.u.open_window()
+                self.assertEqual(request("POST", "/unlock/register", {"key": self.KEY})[0], 200)
+                nonce = request("GET", "/unlock/challenge")[1]["nonce"]
+                self.assertEqual(request("POST", "/unlock", {"nonce": nonce, "proof": "0" * 64})[0], 422)
+                nonce = request("GET", "/unlock/challenge")[1]["nonce"]
+                self.assertEqual(request("POST", "/unlock", {"nonce": nonce, "proof": self.proof(nonce)})[0], 200)
         finally:
             server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
 

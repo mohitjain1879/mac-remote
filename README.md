@@ -1,7 +1,8 @@
 # Mac Remote
 
 Control a Mac from an Android phone over your home Wi-Fi: volume, screen brightness, media keys,
-a touchpad with clicks and pinch zoom, typing from the phone's keyboard, and a Bluetooth switch.
+a touchpad with clicks and pinch zoom, typing from the phone's keyboard, a Bluetooth switch, and
+waking and unlocking the Mac with the phone's fingerprint.
 
 Nothing goes over the internet and there is no account. The phone talks straight to a small helper
 running on the Mac, and both must be on the same Wi-Fi.
@@ -86,6 +87,35 @@ without this; everything else needs it.
    (Running `bash mac-app/install.sh` again does the same.)
 5. Tap Play/Pause on the phone again. It now works.
 
+### 4. Optional: unlock the Mac with the phone's fingerprint
+
+The phone cannot replace the Mac's own Touch ID key. Instead, after the phone checks your
+fingerprint, the helper types your Mac password into the lock screen for you.
+
+1. Do Part 2 first, so the phone is connected.
+2. In Terminal on the Mac:
+
+   ```
+   bash mac-app/install.sh --unlock
+   ```
+
+   It asks for the password you unlock the Mac with, twice; nothing shows while you type. The
+   password is saved in the Mac's Keychain. It is never sent to the phone and never logged.
+3. **Within two minutes**, on the phone: tap the **Settings** icon, then **Set up fingerprint unlock**,
+   and touch the sensor. If you were too slow, run the command again.
+4. If the Mac asks whether python3 may control **System Events**, click **Allow**.
+5. Test it: lock the Mac (Ctrl + Cmd + Q), then tap the lock icon in the app.
+
+Good to know:
+
+- The password is typed only while the Mac shows its lock screen, never into an open app.
+- It needs the Accessibility step above (step 3), including the helper restart.
+- Anyone whose fingerprint is saved on the phone can unlock the Mac this way.
+- Three failed unlocks in a row switch it off; run the command from step 2 to set it up again.
+- If you change your Mac password, run the command from step 2 again.
+- After a restart of the Mac, the first login must be typed on the Mac itself.
+- To remove it: `bash mac-app/install.sh --forget-unlock`.
+
 ## Part 2: Set up the phone
 
 1. Download the APK from this repo's [Releases](https://github.com/mohitjain1879/mac-remote/releases)
@@ -104,6 +134,9 @@ without this; everything else needs it.
 - **Media keys**: Rewind, Play/Pause and Forward press Left arrow, Space and Right arrow on the Mac.
   They go to whichever app is in front, so click the video or player window on the Mac first.
 - **Full screen**: double clicks where the Mac's cursor is. Put the cursor over the video first.
+- **Wake / unlock** (first icon at the top, also on the touchpad): lights the Mac's screen up. While
+  the Mac is locked the icon is a padlock: tap it, touch the phone's fingerprint sensor, and the Mac
+  unlocks (after the optional setup in Part 1, step 4). Without that setup it only wakes the screen.
 - **Touchpad** (icon at the top): slide to move, tap to click, double tap to double click, hold
   still for half a second to right click, slide two fingers to scroll, swipe three fingers up for Mission Control or left and right to
   change desktop (sends Ctrl with the arrow keys), pinch with two fingers to zoom (sends Cmd + and Cmd -,
@@ -119,6 +152,9 @@ without this; everything else needs it.
 | What you see | What to do |
 | --- | --- |
 | Phone says no Mac answered at that address | Same Wi-Fi on both? Mac awake? Routers sometimes give the Mac a new address: run `bash mac-app/install.sh` again and type the new Address. You can also try the `Name.local` address the installer prints. |
+| Wake icon says the Mac may be fully asleep | A MacBook in deep sleep (lid closed, or a long time on battery) switches Wi-Fi off, so nothing can reach it. Open the lid or press a key. It stays reachable longer when plugged in. |
+| Fingerprint passes but the Mac stays locked | Is the saved password still your Mac password? Run `bash mac-app/install.sh --unlock` again. Is Accessibility on for python3 (Part 1, step 3)? The reason is in `~/.mac-remote/helper.log` on lines starting with "unlock:". |
+| "Your Mac refused this phone" or unlock stopped working | It was switched off after three failures, or the app was reinstalled. Do Part 1, step 4 again. |
 | "That code doesn't match" | Use the Code from the last installer run. Five wrong codes lock that phone out for five minutes. |
 | Volume works; media keys, touchpad or typing do nothing | Accessibility is not on for python3, or the helper was not restarted after switching it on. Do Part 1, step 3, including the restart. |
 | Brightness does nothing | Same Accessibility step. Only the built-in MacBook screen is supported. |
@@ -151,7 +187,8 @@ Mac Remote may use Bluetooth: click Allow.
 bash mac-app/uninstall.sh
 ```
 
-This stops the helper, deletes `~/.mac-remote` and forgets the Bluetooth permission. To remove the
+This stops the helper, deletes `~/.mac-remote`, removes the saved unlock password from the Keychain
+and forgets the Bluetooth permission. To remove the
 Accessibility entry too, delete python3 under Privacy & Security > Accessibility.
 
 ## Safety
@@ -159,3 +196,6 @@ Accessibility entry too, delete python3 under Privacy & Security > Accessibility
 - The helper only answers on your local network and every request needs the 4-digit code.
 - Anyone on the same Wi-Fi who knows the code can control the Mac, so do not use it on shared or
   public Wi-Fi.
+- The code alone cannot unlock the Mac. Unlocking also needs a secret key that the phone only
+  releases after a fingerprint check; the Mac password itself stays in the Mac's Keychain. That key
+  crosses your Wi-Fi once, during the two-minute setup, so do the setup on your home network.
