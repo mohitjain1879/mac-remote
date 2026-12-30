@@ -5,13 +5,23 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "scheme": "p5cb061fa9a8041efad6c89112ebe410e",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
       "supportsTablet": false,
       "requireFullScreen": true,
-      "bundleIdentifier": "app.macremote.hbsvt9"
+      "bundleIdentifier": "app.macremote.hbsvt9",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Mac Remote sends volume and brightness changes to your Mac over your Wi-Fi.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "web": {
       "bundler": "metro",
@@ -19,6 +29,7 @@
     },
     "plugins": [
       "./plugins/lovable-android-min-sdk",
+      "./plugins/allow-local-network",
       "expo-router",
       "expo-asset",
       "expo-status-bar",

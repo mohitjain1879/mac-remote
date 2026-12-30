@@ -1,0 +1,32 @@
+# Mac Remote helper: setup
+
+This small helper runs quietly on your Mac and carries out what the Mac Remote app on your phone sends.
+
+## Set up (once)
+
+1. Unzip the download. You get a folder called `mac-remote-helper`.
+2. Open the **Terminal** app on the Mac, paste this line and press Return:
+
+   ```
+   bash ~/Downloads/mac-remote-helper/install.sh
+   ```
+
+   If macOS asks to install "Command Line Tools", click Install, wait, then run the line again.
+3. Terminal prints an **Address** and a 4-digit **Code**. Type both into the app on your phone and tap Connect.
+
+The helper now starts by itself whenever you log in to the Mac.
+
+## If something doesn't work
+
+- **The app says "Mac not reachable".** Check that the phone and the Mac are on the same Wi-Fi and the Mac is awake.
+  If the Mac's address changed (routers sometimes do that), run the line from step 2 again and enter the new address.
+- **macOS asks "Do you want the application python3 to accept incoming network connections?"** Click Allow.
+- **Volume works but brightness doesn't.** Open System Settings → Privacy & Security → Accessibility, click +,
+  press Cmd+Shift+G, type `/usr/bin/python3`, add it and switch it on. Then try again.
+- **"Wrong code" five times** locks that phone out for five minutes.
+
+## Remove it
+
+```
+bash ~/Downloads/mac-remote-helper/uninstall.sh
+```

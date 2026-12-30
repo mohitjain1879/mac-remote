@@ -1,0 +1,64 @@
+// Pure rules for talking to the Mac helper; no react-native imports, so `bun test` can run them.
+
+export const DEFAULT_PORT = 8765;
+/** Percent per tap, about one press of the Mac's own volume key. The helper uses the same step. */
+export const VOLUME_STEP = 6;
+/** Squares in a level meter, the same count as the Mac's own on-screen volume and brightness display. */
+export const SEGMENTS = 16;
+
+export type MacStatus = {
+  name: string;
+  /** 0-100, or null when the Mac's current sound output has no adjustable volume. */
+  volume: number | null;
+  muted: boolean;
+  /** 0-100, or null when the helper cannot read the built-in screen's level. */
+  brightness: number | null;
+};
+
+export type Action = "volume/up" | "volume/down" | "volume/mute" | "brightness/up" | "brightness/down";
+
+/** Turns what a person types ("192.168.1.20", "Mohits-MacBook.local:8765/") into the helper's base URL, or null. */
+export function normalizeAddress(input: string): string | null {
+  let text = input.trim().replace(/\s+/g, "");
+  if (!text) return null;
+  text = text.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+  const match = /^([a-z0-9.-]+)(?::(\d{1,5}))?$/i.exec(text);
+  if (!match) return null;
+  const port = match[2] ? Number(match[2]) : DEFAULT_PORT;
+  if (port < 1 || port > 65535) return null;
+  return `http://${match[1].toLowerCase()}:${port}`;
+}
+
+/** The pairing code is exactly four digits; spaces a person types between them are dropped. */
+export function normalizeCode(input: string): string | null {
+  const digits = input.replace(/\s+/g, "");
+  return /^\d{4}$/.test(digits) ? digits : null;
+}
+
+/** What the phone shows the moment a key is tapped, before the Mac answers. */
+export function predict(status: MacStatus, action: Action): MacStatus {
+  const clamp = (value: number) => Math.max(0, Math.min(100, value));
+  switch (action) {
+    case "volume/up":
+      // Like the Mac's own key, turning the volume up also un-mutes.
+      return status.volume === null ? status : { ...status, volume: clamp(status.volume + VOLUME_STEP), muted: false };
+    case "volume/down":
+      return status.volume === null ? status : { ...status, volume: clamp(status.volume - VOLUME_STEP) };
+    case "volume/mute":
+      return { ...status, muted: !status.muted };
+    case "brightness/up":
+      return status.brightness === null
+        ? status
+        : { ...status, brightness: clamp(Math.round(status.brightness + 100 / SEGMENTS)) };
+    case "brightness/down":
+      return status.brightness === null
+        ? status
+        : { ...status, brightness: clamp(Math.round(status.brightness - 100 / SEGMENTS)) };
+  }
+}
+
+/** How many of the meter's squares are lit for a 0-100 level; any level above zero lights at least one. */
+export function litSegments(level: number): number {
+  if (level <= 0) return 0;
+  return Math.max(1, Math.min(SEGMENTS, Math.round((level / 100) * SEGMENTS)));
+}

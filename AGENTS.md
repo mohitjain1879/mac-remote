@@ -1,0 +1,6 @@
+# Project rules
+
+- The phone app lives in `expo/` (Expo Router). It talks straight to the Mac helper over plain http on the local network; there is no backend. Why: the user chose same-Wi-Fi control with nothing online.
+- The Mac helper lives in `mac-helper/` and uses only Python's standard library and tools that ship with macOS. Why: the user must not need to install anything beyond Apple's Command Line Tools.
+- After changing anything in `mac-helper/`, rebuild the zip in the user's Files as a new version. Why: that zip is how the helper reaches the Mac.
+- The helper's routes and JSON shape are mirrored by `expo/lib/remote.ts` and `expo/lib/mac.ts`; change both sides together.
