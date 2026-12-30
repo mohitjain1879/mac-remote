@@ -27,6 +27,25 @@ The helper now starts by itself whenever you log in to the Mac.
   (usually called `python3`). If no window appears, add it by hand as described in the next point.
   If the keys still do nothing afterwards, run the line from step 2 again.
   The keys go to whichever app is in front on the Mac, so click the video or player window first.
+
+  To see what the Mac is doing, leave this running in Terminal while you tap one media key:
+
+  ```
+  tail -f ~/.mac-remote/helper.log
+  ```
+
+  A media tap now records whether it reached the helper, whether Accessibility is trusted, and whether macOS
+  accepted the keyboard event. Failures also appear as a Mac notification. If there is no new log line, reinstall
+  this helper with the command in step 2 so the Mac is not still running an older copy.
+
+  To test the Mac without the phone, run:
+
+  ```
+  /usr/bin/python3 ~/.mac-remote/macremote.py --test-media
+  ```
+
+  Click the player window before the five-second countdown ends. The test presses Left arrow, Space and Right
+  arrow, and Terminal reports either `event posted to macOS` or `FAILED` for each one.
 - **Volume works but brightness doesn't.** Open System Settings → Privacy & Security → Accessibility, click +,
   press Cmd+Shift+G, type `/usr/bin/python3`, add it and switch it on. Then try again.
 - **"Wrong code" five times** locks that phone out for five minutes.

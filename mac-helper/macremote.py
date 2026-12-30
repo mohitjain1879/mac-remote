@@ -47,6 +47,18 @@ def osascript(script):
     return result.stdout.strip()
 
 
+def notify_media_failure(message):
+    """Surface a media-key failure on the Mac without changing the phone's response."""
+    text = " ".join(str(message).splitlines()).replace("\\", "\\\\").replace('"', '\\"')
+    script = f'display notification "{text}" with title "Mac Remote" subtitle "Media key not sent"'
+    try:
+        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=5)
+        if result.returncode != 0:
+            print(f"could not show Mac notification: {result.stderr.strip()}", file=sys.stderr, flush=True)
+    except Exception as error:
+        print(f"could not show Mac notification: {error}", file=sys.stderr, flush=True)
+
+
 def computer_name():
     try:
         out = subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=5)
@@ -185,19 +197,44 @@ class Keys:
 
     def press(self, code):
         if not self.app:
-            osascript(f'tell application "System Events" to key code {code}')
+            result = subprocess.run(
+                ["osascript", "-e", f'tell application "System Events" to key code {code}'],
+                capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode != 0:
+                raise RuntimeError(result.stderr.strip() or "System Events refused the key press")
             return
         if not self.allowed():
             self.ask()
-            return
+            raise RuntimeError(
+                "Accessibility is off for the helper's python3 process; allow /usr/bin/python3 "
+                "in System Settings > Privacy & Security > Accessibility"
+            )
         for down in (True, False):
             event = self.app.CGEventCreateKeyboardEvent(None, code, down)
-            if event:
-                self.app.CGEventPost(0, event)  # 0 = as if from the keyboard itself
-                self.cf.CFRelease(event)
+            if not event:
+                raise RuntimeError("macOS could not create the keyboard event")
+            self.app.CGEventPost(0, event)  # 0 = as if from the keyboard itself
+            self.cf.CFRelease(event)
 
 
 keys = Keys()
+
+
+def test_media():
+    """Exercise the Mac's key path directly, without a phone or network request."""
+    print("Mac Remote media-key test")
+    print("Click the player window you want to test. The test starts in 5 seconds.", flush=True)
+    for remaining in range(5, 0, -1):
+        print(f"Starting in {remaining}...", flush=True)
+        time.sleep(1)
+    for name, code in MEDIA_KEYS.items():
+        try:
+            keys.press(code)
+            print(f"{name}: event posted to macOS", flush=True)
+        except Exception as error:
+            print(f"{name}: FAILED: {error}", file=sys.stderr, flush=True)
+        time.sleep(1)
 
 
 def status():
@@ -262,15 +299,29 @@ class Handler(BaseHTTPRequestHandler):
         action = ACTIONS.get(self.path)
         if not action:
             return self.reply(404, {"error": "not found"})
+        is_media = self.path.startswith("/media/")
+        if is_media:
+            print(
+                f"media request {self.path} from {self.client_address[0]}; "
+                f"accessibility={keys.allowed()}",
+                flush=True,
+            )
         with lock:
             try:
                 action()
+                if is_media:
+                    print(f"media {self.path}: event posted to macOS", flush=True)
             except Exception as error:  # keep serving; the phone shows the unchanged level
                 print(f"action {self.path} failed: {error}", file=sys.stderr, flush=True)
+                if is_media:
+                    notify_media_failure(str(error))
             self.reply(200, status())
 
 
 def main():
+    if "--test-media" in sys.argv:
+        test_media()
+        return
     code = pairing_code()
     if "--show-code" in sys.argv:
         print(code)
