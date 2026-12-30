@@ -1,12 +1,12 @@
 # Project rules
 
 - The phone app lives in `expo/` (Expo Router). It talks straight to the Mac helper over plain http on the local network; there is no backend. Why: the user chose same-Wi-Fi control with nothing online.
-- The Mac helper lives in `mac-helper/` and uses only Python's standard library and tools that ship with macOS. Why: the user must not need to install anything beyond Apple's Command Line Tools.
-- After changing anything in `mac-helper/`, rebuild the zip in the user's Files as a new version. Why: that zip is how the helper reaches the Mac.
+- The Mac helper lives in `mac-app/` and uses only Python's standard library and tools that ship with macOS. Why: the user must not need to install anything beyond Apple's Command Line Tools.
+- After changing anything in `mac-app/`, rebuild the zip in the user's Files as a new version. Why: that zip is how the helper reaches the Mac.
 - The helper's routes and JSON shape are mirrored by `expo/lib/remote.ts` and `expo/lib/mac.ts`; change both sides together.
 - The phone's hardware volume buttons reach the app through `expo/plugins/phone-volume-keys.js`, which patches Android's MainActivity to emit a device event that `expo/lib/volumeKeys.ts` listens for. Why: no package needed, and the phone's own volume stays untouched.
 - Media keys are real key presses posted by the helper (CGEvent), which macOS allows only with Accessibility access; the helper reports that as `keys` in its status so the app can say so. Why: left/space/right must reach whichever app is in front.
 - Pointer commands use authenticated lightweight acknowledgements and an ordered, bounded phone queue that coalesces movement but never retries clicks. Why: cursor traffic must stay responsive without repeating a click or querying volume for every movement.
 - Typed text travels through the same ordered pointer queue as clicks and is never written to the helper's log or notifications. Why: keystrokes must not reorder, repeat or leak.
 - Pinch zoom is sent as Cmd with = and - key presses, one per pinch step. Why: macOS has no public magnify event, and those shortcuts work in most apps.
-- The helper both reads and switches Bluetooth through `Mac Remote.app`, which `install.sh` compiles from `mac-helper/bluetooth.m` with the Command Line Tools and opens with `open`; reads run on a background thread with a short cache and reach the app as `bluetooth` in the status. The python child process (`--bluetooth`) is only the fallback when the app is missing. Why: macOS grants Bluetooth access only to an app with a usage description, and tells python3 started at login "off" whatever the real state is.
+- The helper both reads and switches Bluetooth through `Mac Remote.app`, which `install.sh` compiles from `mac-app/bluetooth.m` with the Command Line Tools and opens with `open`; reads run on a background thread with a short cache and reach the app as `bluetooth` in the status. The python child process (`--bluetooth`) is only the fallback when the app is missing. Why: macOS grants Bluetooth access only to an app with a usage description, and tells python3 started at login "off" whatever the real state is.
