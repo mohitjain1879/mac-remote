@@ -21,7 +21,7 @@ type KeycapProps = {
   accessibilityLabel: string;
   /** Shows the key's small light, as on Caps Lock: undefined for a key without one. */
   lit?: boolean;
-  /** How tall the key is; the keys used most are the tallest. */
+  /** A fixed least height; without it the key fills the row it sits in. */
   height?: number;
   className?: string;
 };
@@ -29,7 +29,7 @@ type KeycapProps = {
 const SPRING = { dampingRatio: 1, duration: tempo.press };
 
 /** One key from the Mac's keyboard: black cap, white legend, dips when pressed. */
-export function Keycap({ legend, symbol, android, onPress, accessibilityLabel, lit, height = 112, className }: KeycapProps) {
+export function Keycap({ legend, symbol, android, onPress, accessibilityLabel, lit, height, className }: KeycapProps) {
   const colors = useThemeColors();
   const pressed = useSharedValue(0);
   const dip = useAnimatedStyle(() => ({
@@ -51,7 +51,7 @@ export function Keycap({ legend, symbol, android, onPress, accessibilityLabel, l
       }}
       onPress={onPress}
       className={cn("flex-1", className)}
-      style={{ minHeight: height }}
+      style={height === undefined ? undefined : { minHeight: height }}
     >
       <Animated.View style={dip}>
         <View
@@ -67,7 +67,7 @@ export function Keycap({ legend, symbol, android, onPress, accessibilityLabel, l
               />
             )}
           </View>
-          <Text className="text-[13px] font-medium text-muted-foreground">{legend}</Text>
+          <Text numberOfLines={1} className="text-[13px] font-medium text-muted-foreground">{legend}</Text>
         </View>
       </Animated.View>
     </Pressable>

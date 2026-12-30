@@ -1,6 +1,14 @@
 import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
+import {
+  AppState,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Keycap } from "@/components/Keycap";
@@ -16,6 +24,9 @@ import { cn } from "@/lib/utils";
 import { useVolumeKeys } from "@/lib/volumeKeys";
 
 const POLL_MS = 3000;
+/** The shortest a key gets on a small phone; each row grows from here up to its full height. */
+const KEY_MIN = 84;
+const SECTION_GAP = 24;
 
 type Link = "connecting" | "ok" | MacFailure;
 
@@ -30,6 +41,9 @@ const linkText: Record<Link, string> = {
 export default function RemoteScreen() {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
+  const { height: windowHeight } = useWindowDimensions();
+  // A shorter phone gets a smaller figure so the keys keep their size and nothing needs scrolling.
+  const figure = windowHeight >= 800 ? 120 : windowHeight >= 700 ? 96 : 72;
   const [loaded, setLoaded] = useState(false);
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [editing, setEditing] = useState(false);
@@ -111,6 +125,9 @@ export default function RemoteScreen() {
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        bounces={false}
+        overScrollMode="never"
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           ...readable,
           flexGrow: 1,
@@ -170,12 +187,21 @@ export default function RemoteScreen() {
               </Pressable>
             </View>
 
-            <View className="flex-1 justify-center py-group">
+            {/* The figure takes whatever height the keys leave, so the whole remote fits one screen. */}
+            <View
+              className="justify-center"
+              style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: Math.round(figure * 1.14) + 28 }}
+            >
               <Text className="text-[15px] font-medium text-muted-foreground">{muted ? "Volume, muted" : "Volume"}</Text>
               <View className="flex-row items-baseline">
                 <Text
                   className={cn("font-semibold", muted || volume === null ? "text-muted-foreground" : "text-foreground")}
-                  style={{ fontSize: 120, lineHeight: 140, letterSpacing: -4, fontVariant: ["tabular-nums"] }}
+                  style={{
+                    fontSize: figure,
+                    lineHeight: Math.round(figure * 1.14),
+                    letterSpacing: -figure / 30,
+                    fontVariant: ["tabular-nums"],
+                  }}
                 >
                   {volume === null ? "–" : volume}
                 </Text>
@@ -183,98 +209,88 @@ export default function RemoteScreen() {
               </View>
             </View>
 
-            <View className="gap-group">
-              <View className="gap-item">
-                <LevelMeter level={volume} dimmed={muted || link !== "ok"} accessibilityLabel="Volume level" />
-                <View className="flex-row gap-item pt-inline">
-                  <Keycap
-                    legend="Down"
-                    symbol="speaker.wave.1"
-                    android="volume_down"
-                    accessibilityLabel="Volume down"
-                    onPress={() => press("volume/down")}
-                    height={132}
-                  />
-                  <Keycap
-                    legend="Mute"
-                    symbol="speaker.slash"
-                    android="volume_off"
-                    accessibilityLabel={muted ? "Unmute" : "Mute"}
-                    lit={muted}
-                    onPress={() => press("volume/mute")}
-                    height={132}
-                  />
-                  <Keycap
-                    legend="Up"
-                    symbol="speaker.wave.3"
-                    android="volume_up"
-                    accessibilityLabel="Volume up"
-                    onPress={() => press("volume/up")}
-                    height={132}
-                  />
-                </View>
-              </View>
+            <View className="pb-item">
+              <LevelMeter level={volume} dimmed={muted || link !== "ok"} accessibilityLabel="Volume level" />
+            </View>
+            <View className="flex-row gap-item" style={{ flexGrow: 132, flexShrink: 1, flexBasis: 0, minHeight: KEY_MIN, maxHeight: 132 }}>
+              <Keycap
+                legend="Down"
+                symbol="speaker.wave.1"
+                android="volume_down"
+                accessibilityLabel="Volume down"
+                onPress={() => press("volume/down")}
+              />
+              <Keycap
+                legend="Mute"
+                symbol="speaker.slash"
+                android="volume_off"
+                accessibilityLabel={muted ? "Unmute" : "Mute"}
+                lit={muted}
+                onPress={() => press("volume/mute")}
+              />
+              <Keycap
+                legend="Up"
+                symbol="speaker.wave.3"
+                android="volume_up"
+                accessibilityLabel="Volume up"
+                onPress={() => press("volume/up")}
+              />
+            </View>
 
-              <View className="gap-item">
-                <Text className="text-[15px] font-medium text-muted-foreground">Brightness</Text>
-                {status && status.brightness !== null ? (
-                  <LevelMeter level={status.brightness} dimmed={link !== "ok"} accessibilityLabel="Brightness level" />
-                ) : null}
-                <View className="flex-row gap-item pt-inline">
-                  <Keycap
-                    legend="Dimmer"
-                    symbol="sun.min"
-                    android="brightness_low"
-                    accessibilityLabel="Brightness down"
-                    onPress={() => press("brightness/down")}
-                    height={104}
-                  />
-                  <Keycap
-                    legend="Brighter"
-                    symbol="sun.max"
-                    android="brightness_high"
-                    accessibilityLabel="Brightness up"
-                    onPress={() => press("brightness/up")}
-                    height={104}
-                  />
-                </View>
-              </View>
+            <View className="gap-stack pb-item" style={{ paddingTop: SECTION_GAP }}>
+              <Text className="text-[15px] font-medium text-muted-foreground">Brightness</Text>
+              {status && status.brightness !== null ? (
+                <LevelMeter level={status.brightness} dimmed={link !== "ok"} accessibilityLabel="Brightness level" />
+              ) : null}
+            </View>
+            <View className="flex-row gap-item" style={{ flexGrow: 104, flexShrink: 1, flexBasis: 0, minHeight: KEY_MIN, maxHeight: 104 }}>
+              <Keycap
+                legend="Dimmer"
+                symbol="sun.min"
+                android="brightness_low"
+                accessibilityLabel="Brightness down"
+                onPress={() => press("brightness/down")}
+              />
+              <Keycap
+                legend="Brighter"
+                symbol="sun.max"
+                android="brightness_high"
+                accessibilityLabel="Brightness up"
+                onPress={() => press("brightness/up")}
+              />
+            </View>
 
-              <View className="gap-item">
-                <Text className="text-[15px] font-medium text-muted-foreground">Media</Text>
-                {status?.keys === false ? (
-                  <Text className="text-[13px] text-muted-foreground">
-                    Your Mac is asking to allow these keys. On the Mac, open System Settings, Privacy & Security,
-                    Accessibility and switch on python3.
-                  </Text>
-                ) : null}
-                <View className="flex-row gap-item pt-inline">
-                  <Keycap
-                    legend="Rewind"
-                    symbol="backward"
-                    android="fast_rewind"
-                    accessibilityLabel="Rewind"
-                    onPress={() => press("media/rewind")}
-                    height={104}
-                  />
-                  <Keycap
-                    legend="Play / Pause"
-                    symbol="playpause"
-                    android="play_pause"
-                    accessibilityLabel="Play or pause"
-                    onPress={() => press("media/playpause")}
-                    height={104}
-                  />
-                  <Keycap
-                    legend="Forward"
-                    symbol="forward"
-                    android="fast_forward"
-                    accessibilityLabel="Forward"
-                    onPress={() => press("media/forward")}
-                    height={104}
-                  />
-                </View>
-              </View>
+            <View className="gap-stack pb-item" style={{ paddingTop: SECTION_GAP }}>
+              <Text className="text-[15px] font-medium text-muted-foreground">Media</Text>
+              {status?.keys === false ? (
+                <Text className="text-[13px] text-muted-foreground">
+                  Your Mac is asking to allow these keys. On the Mac, open System Settings, Privacy & Security,
+                  Accessibility and switch on python3.
+                </Text>
+              ) : null}
+            </View>
+            <View className="flex-row gap-item" style={{ flexGrow: 104, flexShrink: 1, flexBasis: 0, minHeight: KEY_MIN, maxHeight: 104 }}>
+              <Keycap
+                legend="Rewind"
+                symbol="backward"
+                android="fast_rewind"
+                accessibilityLabel="Rewind"
+                onPress={() => press("media/rewind")}
+              />
+              <Keycap
+                legend="Play / Pause"
+                symbol="playpause"
+                android="play_pause"
+                accessibilityLabel="Play or pause"
+                onPress={() => press("media/playpause")}
+              />
+              <Keycap
+                legend="Forward"
+                symbol="forward"
+                android="fast_forward"
+                accessibilityLabel="Forward"
+                onPress={() => press("media/forward")}
+              />
             </View>
           </>
         )}
