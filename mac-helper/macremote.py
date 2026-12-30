@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("MAC_REMOTE_PORT", "8765"))
@@ -49,15 +50,18 @@ def osascript(script):
 
 
 def notify_media_failure(message):
-    """Surface a media-key failure on the Mac without changing the phone's response."""
+    """Surface a failure on the Mac without changing the phone's response.
+
+    A `display notification` puts a Show button on the message that opens an empty Script Editor
+    window, so this uses a short alert that dismisses itself instead."""
     text = " ".join(str(message).splitlines()).replace("\\", "\\\\").replace('"', '\\"')
-    script = f'display notification "{text}" with title "Mac Remote" subtitle "Could not control the Mac"'
+    script = f'display alert "Mac Remote" message "{text}" giving up after 4'
     try:
-        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=5)
+        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=8)
         if result.returncode != 0:
-            print(f"could not show Mac notification: {result.stderr.strip()}", file=sys.stderr, flush=True)
+            print(f"could not show Mac message: {result.stderr.strip()}", file=sys.stderr, flush=True)
     except Exception as error:
-        print(f"could not show Mac notification: {error}", file=sys.stderr, flush=True)
+        print(f"could not show Mac message: {error}", file=sys.stderr, flush=True)
 
 
 def computer_name():
@@ -380,18 +384,50 @@ BLUETOOTH_CACHE_SECONDS = 4
 BLUETOOTH_RETRY_SECONDS = 60
 
 
+BLUETOOTH_SET_WAIT_SECONDS = 4.0
+BLUETOOTH_CHILD_TIMEOUT = 12
+
+
+def corefoundation_run_loop(seconds):
+    """Lets CoreFoundation finish handing a request over before the short-lived process exits."""
+    try:
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        mode = ctypes.c_void_p.in_dll(cf, "kCFRunLoopDefaultMode")
+        cf.CFRunLoopRunInMode.restype = ctypes.c_int32
+        cf.CFRunLoopRunInMode.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_bool]
+        cf.CFRunLoopRunInMode(mode, seconds, False)
+    except Exception:
+        time.sleep(seconds)
+
+
 def bluetooth_child(want):
     """Runs in a separate process (see Bluetooth.run): reads or sets the Mac's Bluetooth power and
-    prints 1 or 0. Kept out of the server so that macOS refusing Bluetooth access cannot stop the helper."""
+    prints 1 or 0. Kept out of the server so that macOS refusing Bluetooth access cannot stop the helper.
+
+    What macOS answers about a switch goes to stderr, so the log says what was asked, what macOS
+    returned, and what the state ended up being. stdout stays just the 0 or 1 the server reads."""
     lib = ctypes.CDLL("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth")
     lib.IOBluetoothPreferenceGetControllerPowerState.restype = ctypes.c_int
     lib.IOBluetoothPreferenceSetControllerPowerState.argtypes = [ctypes.c_int]
-    if want is not None:
-        lib.IOBluetoothPreferenceSetControllerPowerState(1 if want else 0)
-        deadline = time.time() + 1.5  # the switch takes a moment to take effect
-        while time.time() < deadline and bool(lib.IOBluetoothPreferenceGetControllerPowerState()) != want:
-            time.sleep(0.1)
-    print(1 if lib.IOBluetoothPreferenceGetControllerPowerState() else 0)
+    lib.IOBluetoothPreferenceSetControllerPowerState.restype = ctypes.c_int
+
+    def state():
+        return bool(lib.IOBluetoothPreferenceGetControllerPowerState())
+
+    if want is None:
+        print(1 if state() else 0)
+        return
+
+    asked = "on" if want else "off"
+    result = lib.IOBluetoothPreferenceSetControllerPowerState(1 if want else 0)
+    print(f"bluetooth: asked macOS for {asked}; it returned {result}", file=sys.stderr, flush=True)
+    corefoundation_run_loop(0.3)  # the request leaves this process through CoreFoundation
+    deadline = time.time() + BLUETOOTH_SET_WAIT_SECONDS
+    while time.time() < deadline and state() != want:
+        time.sleep(0.1)
+    final = state()
+    print(f"bluetooth: state is now {'on' if final else 'off'}", file=sys.stderr, flush=True)
+    print(1 if final else 0)
 
 
 class Bluetooth:
@@ -402,7 +438,7 @@ class Bluetooth:
 
     def run(self, arg):
         result = subprocess.run([sys.executable, os.path.abspath(__file__), "--bluetooth", arg],
-                                capture_output=True, text=True, timeout=5)
+                                capture_output=True, text=True, timeout=BLUETOOTH_CHILD_TIMEOUT)
         out = result.stdout.strip()
         if result.returncode != 0 or out not in ("0", "1"):
             raise RuntimeError(result.stderr.strip().splitlines()[-1] if result.stderr.strip()
@@ -435,7 +471,16 @@ class Bluetooth:
         self.value = self.run("on" if want else "off")
         self.checked = time.time()
         if self.value != want:
-            raise RuntimeError(f"macOS did not switch Bluetooth {'on' if want else 'off'}")
+            # macOS can report the change a moment after the switch, so ask once more before
+            # telling the user it did not happen.
+            self.value = self.run("read")
+            self.checked = time.time()
+        if self.value != want:
+            raise RuntimeError(
+                f"macOS kept Bluetooth {'on' if self.value else 'off'} when asked to switch it "
+                f"{'on' if want else 'off'}. Allow python3 under System Settings > Privacy & Security "
+                "> Bluetooth, then restart the helper."
+            )
 
 
 bluetooth = Bluetooth()
@@ -565,7 +610,9 @@ class Handler(BaseHTTPRequestHandler):
                 f"accessibility={keys.allowed()}",
                 flush=True,
             )
-        with lock:
+        # Switching Bluetooth waits for macOS to confirm the change, so it runs outside the shared
+        # lock: volume, brightness and the touchpad stay responsive while it does.
+        with lock if self.path != "/bluetooth/toggle" else nullcontext():
             try:
                 action()
                 if is_media:

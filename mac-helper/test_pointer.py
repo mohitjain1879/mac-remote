@@ -100,6 +100,37 @@ class BluetoothTests(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
             with self.assertRaises(RuntimeError): b.toggle()
 
+    def test_switch_macos_ignores_is_rechecked_then_reported(self):
+        b = m.Bluetooth()
+        calls = []
+        with patch.object(b, "run", side_effect=lambda arg: calls.append(arg) or False):
+            with self.assertRaises(RuntimeError) as raised:
+                b.toggle()
+        self.assertEqual(calls, ["read", "on", "read"])
+        self.assertIn("macOS kept Bluetooth off", str(raised.exception))
+        self.assertIn("Privacy & Security", str(raised.exception))
+
+    def test_switch_confirmed_on_the_second_check_is_a_success(self):
+        b = m.Bluetooth()
+        state = {"on": False}
+        def run(arg):
+            if arg == "read":
+                return state["on"]
+            state["on"] = arg == "on"
+            return False  # the first read-back still shows the old value
+        with patch.object(b, "run", side_effect=run):
+            b.toggle()
+        self.assertIs(b.read(), True)
+
+    def test_mac_message_dismisses_itself_and_opens_nothing(self):
+        with patch.object(m.subprocess, "run") as run:
+            run.return_value = unittest.mock.MagicMock(returncode=0, stderr="")
+            m.notify_media_failure("Bluetooth refused")
+        script = run.call_args.args[0][2]
+        self.assertIn("display alert", script)
+        self.assertIn("giving up after", script)
+        self.assertNotIn("display notification", script)
+
     def test_http_toggle_needs_the_code_and_answers_with_status(self):
         server = m.ThreadingHTTPServer(("127.0.0.1", 0), m.Handler)
         server.code = "1234"
