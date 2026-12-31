@@ -427,4 +427,122 @@ class KeepAwakeTests(unittest.TestCase):
             server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
 
 
+
+class DragTests(unittest.TestCase):
+    def setUp(self):
+        self.mouse = unittest.mock.MagicMock()
+        self.d = m.Drag(self.mouse)
+        self.clock = 100.0
+        self.time = patch.object(m.time, 'monotonic', side_effect=lambda: self.clock)
+        self.time.start()
+        self.watch = patch.object(self.d, '_watch'); self.watch.start()
+
+    def tearDown(self):
+        self.d.close(); self.watch.stop(); self.time.stop()
+
+    def test_real_left_down_dragged_movement_and_up(self):
+        session = self.d.ticket()
+        self.d.command('drag-start', session, 1)
+        self.mouse.post.assert_called_once_with(1, self.mouse.location.return_value)
+        self.d.command('drag-move', session, 2, 10, -5)
+        self.mouse.move.assert_called_once_with(10, -5, dragging=True)
+        self.d.command('drag-end', session, 3)
+        self.assertEqual([c.args[0] for c in self.mouse.post.call_args_list], [1, 2])
+        self.d.command('drag-end', session, 3)
+        self.assertEqual(self.mouse.post.call_count, 2)
+
+    def test_end_before_start_revokes_ticket_and_delayed_start_is_rejected(self):
+        session = self.d.ticket(); self.d.command('drag-end', session, 3)
+        with self.assertRaises(ValueError): self.d.command('drag-start', session, 1)
+        self.mouse.post.assert_not_called()
+
+    def test_restart_and_old_tickets_cannot_press_mouse(self):
+        session = self.d.ticket()
+        fresh = m.Drag(self.mouse)
+        with self.assertRaises(ValueError): fresh.command('drag-start', session, 1)
+        self.clock += m.DRAG_TICKET_SECONDS
+        with self.assertRaises(ValueError): self.d.command('drag-start', session, 1)
+        self.mouse.post.assert_not_called()
+
+    def test_expired_drag_releases_and_cannot_be_restarted_or_moved(self):
+        session = self.d.ticket(); self.d.command('drag-start', session, 1)
+        self.clock += m.DRAG_LEASE_SECONDS
+        self.d._expire()
+        self.assertIsNone(self.d.session)
+        with self.assertRaises(ValueError): self.d.command('drag-move', session, 2, 5, 0)
+        with self.assertRaises(ValueError): self.d.command('drag-start', session, 1)
+        self.assertEqual([c.args[0] for c in self.mouse.post.call_args_list], [1, 2])
+        self.mouse.move.assert_not_called()
+
+    def test_renewal_keeps_a_paused_selection_held_and_out_of_order_moves_are_rejected(self):
+        session = self.d.ticket(); self.d.command('drag-start', session, 1)
+        self.clock += 2; self.d.command('drag-keep', session, 3)
+        self.clock += 1; self.d._expire(); self.assertEqual(self.d.session, session)
+        with self.assertRaises(ValueError): self.d.command('drag-move', session, 2, 9, 9)
+        self.mouse.move.assert_not_called(); self.d.command('drag-end', session, 1)
+        self.assertIsNone(self.d.session)
+
+    def test_old_session_end_cannot_release_another_selection(self):
+        old = self.d.ticket(); self.d.command('drag-start', old, 1); self.d.command('drag-end', old, 2)
+        current = self.d.ticket(); self.d.command('drag-start', current, 1)
+        self.d.command('drag-end', old, 20); self.assertEqual(self.d.session, current)
+
+    def test_failed_drag_move_and_shutdown_release_the_mouse(self):
+        session = self.d.ticket(); self.d.command('drag-start', session, 1)
+        self.mouse.move.side_effect = RuntimeError('failed')
+        with self.assertRaises(RuntimeError): self.d.command('drag-move', session, 2, 10, 0)
+        self.assertIsNone(self.d.session)
+        session = self.d.ticket(); self.d.command('drag-start', session, 1); self.d.close()
+        self.assertIsNone(self.d.session)
+        self.assertEqual([c.args[0] for c in self.mouse.post.call_args_list], [1, 2, 1, 2])
+
+    def test_invalid_payloads_are_rejected(self):
+        valid = {'session': 'a' * 32, 'seq': 1}
+        self.assertEqual(m.drag_payload(valid), ('a' * 32, 1, 0, 0))
+        for data in [dict(valid, seq=True), dict(valid, seq=0), dict(valid, session='x'), dict(valid, extra=1), []]:
+            with self.assertRaises(ValueError): m.drag_payload(data)
+        for data in [dict(valid, dx=0), dict(valid, dx=float('nan'), dy=1), dict(valid, dx=2049, dy=0)]:
+            with self.assertRaises(ValueError): m.drag_payload(data, True)
+
+    def test_http_ticket_and_drag_require_pairing_and_end_invalidates_delayed_start(self):
+        server = m.ThreadingHTTPServer(('127.0.0.1', 0), m.Handler); server.code = '1234'
+        thread = threading.Thread(target=server.serve_forever); thread.start()
+        def request(path, body=None, code='1234', method='POST'):
+            conn = http.client.HTTPConnection('127.0.0.1', server.server_port)
+            conn.request(method, path, json.dumps(body) if body else None, {'X-Pair-Code': code})
+            response = conn.getresponse(); result = (response.status, json.loads(response.read())); conn.close(); return result
+        try:
+            with patch.object(m, 'drag', self.d):
+                self.assertEqual(request('/pointer/drag-session', code='0000', method='GET')[0], 401)
+                self.assertEqual(request('/pointer/drag-start', {'session': 'a'*32, 'seq': 1}, code='0000')[0], 401)
+                session = request('/pointer/drag-session', method='GET')[1]['session']
+                self.assertEqual(request('/pointer/drag-start', {'session':session, 'seq':1}), (200, {'ok':True}))
+                self.assertEqual(request('/pointer/drag-move', {'session':session, 'seq':2, 'dx':4, 'dy':2})[0], 200)
+                self.assertEqual(request('/pointer/drag-move', {'session':session, 'seq':3, 'dx':4000, 'dy':0})[0], 400)
+                self.assertEqual(request('/pointer/drag-end', {'session':session, 'seq':4})[0], 200)
+                self.assertEqual(request('/pointer/drag-start', {'session':session, 'seq':1})[0], 409)
+                self.assertIsNone(self.d.session)
+        finally:
+            server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
+
+    def test_failed_mouse_up_keeps_a_watchdog_until_release_succeeds(self):
+        session = self.d.ticket(); self.d.command('drag-start', session, 1)
+        with patch.object(self.mouse, 'post', side_effect=RuntimeError('temporary event failure')), patch.object(self.d, '_watch') as watch:
+            with self.assertRaises(RuntimeError): self.d.command('drag-end', session, 2)
+            self.assertEqual(self.d.session, session); watch.assert_called_with(0.5)
+        self.clock += m.DRAG_LEASE_SECONDS
+        self.d._expire(); self.assertIsNone(self.d.session)
+
+    def test_drag_movement_posts_a_left_dragged_event_and_clamps_to_screen(self):
+        mouse = m.Pointer.__new__(m.Pointer); mouse.app = unittest.mock.MagicMock()
+        def displays(_, ids, count):
+            ids[0] = 1; count._obj.value = 1; return 0
+        mouse.app.CGGetActiveDisplayList.side_effect = displays
+        mouse.app.CGDisplayBounds.return_value = m.Rect(m.Point(0,0), m.Size(100,100))
+        with patch.object(mouse, 'check'), patch.object(mouse, 'location', return_value=m.Point(90,90)), patch.object(mouse, 'post') as post:
+            mouse.move(20, -10, dragging=True)
+            self.assertEqual(post.call_args.args[0], 6)
+            self.assertEqual((post.call_args.args[1].x, post.call_args.args[1].y), (99, 80))
+
+
 if __name__ == "__main__": unittest.main()

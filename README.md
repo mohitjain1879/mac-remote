@@ -138,9 +138,23 @@ Good to know:
   the Mac is locked the icon is a padlock: tap it, touch the phone's fingerprint sensor, and the Mac
   unlocks (after the optional setup in Part 1, step 4). Without that setup it only wakes the screen.
 - **Touchpad** (icon at the top): slide to move, tap to click, double tap to double click, hold
-  still for half a second to right click, slide two fingers to scroll, swipe three fingers up for Mission Control or left and right to
+  still for half a second, then release to right click, slide two fingers to scroll, swipe three fingers up for Mission Control or left and right to
   change desktop (sends Ctrl with the arrow keys), pinch with two fingers to zoom (sends Cmd + and Cmd -,
   so it works in browsers, Preview and most document apps). The slider underneath sets cursor speed.
+- **Select text:** move the Mac cursor to the start of the text. Hold one finger on the phone’s
+  touchpad for about a third of a second until it says **Slide to select**, then keep that finger down
+  and slide. It says **Dragging** while the left mouse button is held. Lift to finish selection;
+  lifting does not send another click. Hold still for half a second and release for a right-click.
+  Even a longer hold can become selection when you start sliding: no right-click happens until release.
+  Dragging also moves objects in apps that support that, so start over text when you want selection.
+  Adding another finger cancels the drag and releases the mouse; two-finger scroll/pinch and
+  three-finger swipes keep their usual meanings. If the phone disconnects, the helper releases the
+  button after about 2.5 seconds without drag traffic. While dragging, short renewal messages keep
+  a paused selection held; these stop on release and are unrelated to Keep-awake.
+  Update both the helper and phone app to use selection. Existing pairing and Accessibility access
+  stay the same; no new permission is required. If the Mac refuses mouse control, allow python3
+  under Privacy & Security → Accessibility, then restart with
+  `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
 - **Keyboard** (icon at the top of the touchpad): opens the phone's keyboard. What you type goes to
   wherever the Mac's text cursor is, so click into a text field first. Typed text is never logged.
 - **Bluetooth** (icon between touchpad and Settings): blue when the Mac's Bluetooth is on, grey

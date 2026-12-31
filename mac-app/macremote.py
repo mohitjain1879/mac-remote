@@ -368,7 +368,7 @@ class Pointer:
         finally:
             keys.cf.CFRelease(event)
 
-    def move(self, dx, dy):
+    def move(self, dx, dy, dragging=False):
         self.check()
         point = self.location()
         ids, count = (ctypes.c_uint32 * 32)(), ctypes.c_uint32(0)
@@ -379,7 +379,7 @@ class Pointer:
             rect = self.app.CGDisplayBounds(display)
             bounds.append((rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
         x, y = clamp_pointer(point.x + dx, point.y + dy, bounds)
-        self.post(5, Point(x, y))  # kCGEventMouseMoved
+        self.post(6 if dragging else 5, Point(x, y))  # left dragged / ordinary movement
 
     rest_x = rest_y = 0.0  # fractions of a pixel carried over to the next scroll
 
@@ -415,6 +415,123 @@ class Pointer:
 
 
 pointer = Pointer()
+
+
+# ---- held-button dragging ------------------------------------------------
+
+DRAG_LEASE_SECONDS = 2.5
+DRAG_TICKET_SECONDS = 5.0
+
+
+def drag_payload(data, movement=False):
+    expected = {"session", "seq", "dx", "dy"} if movement else {"session", "seq"}
+    if not isinstance(data, dict) or set(data) != expected:
+        raise ValueError("Invalid drag input")
+    session, seq = data["session"], data["seq"]
+    if not isinstance(session, str) or not re.fullmatch(r"[0-9a-f]{32}", session):
+        raise ValueError("Invalid drag session")
+    if type(seq) is not int or not 0 < seq < 2 ** 53:
+        raise ValueError("Invalid drag sequence")
+    delta = movement_payload({"dx": data["dx"], "dy": data["dy"]}) if movement else (0, 0)
+    return session, seq, *delta
+
+
+class Drag:
+    """Single-use Mac-issued tickets; an expiring hold cannot be restarted by delayed traffic."""
+    def __init__(self, mouse):
+        self.mouse = mouse
+        self.lock = threading.RLock()
+        self.tickets = {}
+        self.session = None
+        self.seq = 0
+        self.deadline = 0
+        self.timer = None
+
+    def ticket(self):
+        with self.lock:
+            now = time.monotonic()
+            self.tickets = {key: until for key, until in self.tickets.items() if until > now}
+            if len(self.tickets) >= 64:
+                self.tickets.pop(next(iter(self.tickets)))
+            key = secrets.token_hex(16)
+            self.tickets[key] = now + DRAG_TICKET_SECONDS
+            return key
+
+    def _release(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        if self.session is not None:
+            # Keep the active session if posting fails, so another cleanup can try releasing it.
+            try:
+                self.mouse.post(2, self.mouse.location())
+            except Exception:
+                self._watch(0.5)
+                raise
+            self.session = None
+
+    def _expire(self):
+        with self.lock:
+            if self.session is None:
+                return
+            remaining = self.deadline - time.monotonic()
+            if remaining > 0:
+                self._watch(remaining)
+            else:
+                try:
+                    self._release()
+                except Exception:
+                    pass  # _release retained the session and scheduled another attempt.
+
+    def _watch(self, seconds=DRAG_LEASE_SECONDS):
+        self.timer = threading.Timer(seconds, self._expire)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def command(self, kind, session, seq, dx=0, dy=0):
+        with self.lock:
+            now = time.monotonic()
+            if kind == "drag-end":
+                self.tickets.pop(session, None)  # End before start invalidates its ticket too.
+                if self.session == session:
+                    self._release()  # End is idempotent and always safe, regardless of sequence.
+                return
+            if self.session is not None and now >= self.deadline:
+                self._release()
+            if kind == "drag-start":
+                until = self.tickets.pop(session, 0)
+                if until <= now:
+                    raise ValueError("Drag session expired")
+                self._release()
+                self.mouse.check()
+                self.session, self.seq = session, seq
+                self.deadline = now + DRAG_LEASE_SECONDS
+                self._watch()
+                try:
+                    self.mouse.post(1, self.mouse.location())
+                except Exception:
+                    self._release()
+                    raise
+                return
+            if self.session != session or seq <= self.seq:
+                raise ValueError("Drag session expired or out of order")
+            try:
+                if kind == "drag-move":
+                    self.mouse.move(dx, dy, dragging=True)
+                self.seq = seq
+                self.deadline = time.monotonic() + DRAG_LEASE_SECONDS
+            except Exception:
+                self._release()
+                raise
+
+    def close(self):
+        with self.lock:
+            self._release()
+            self.tickets.clear()
+
+
+drag = Drag(pointer)
+atexit.register(drag.close)
 
 
 # ---- Bluetooth ----------------------------------------------------------
@@ -933,7 +1050,7 @@ def test_media():
 def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
-            "keys": keys.allowed(), "pointer": True, "keyboard": True, "gestures": True, "bluetooth": bluetooth.read(),
+            "keys": keys.allowed(), "pointer": True, "drag": True, "keyboard": True, "gestures": True, "bluetooth": bluetooth.read(),
             "wake": True, "locked": screen_locked(), "unlock": unlock.ready(), "keepAwake": keep_awake.active()}
 
 
@@ -952,9 +1069,13 @@ ACTIONS = {
 
 INPUT_PATHS = {"/pointer/move", "/pointer/scroll", "/pointer/left", "/pointer/double", "/pointer/right",
                "/pointer/zoomin", "/pointer/zoomout", "/pointer/swipeup", "/pointer/swipeleft",
-               "/pointer/swiperight", "/media/fullscreen", "/keyboard/type"}
+               "/pointer/swiperight", "/media/fullscreen", "/keyboard/type",
+               "/pointer/drag-start", "/pointer/drag-move", "/pointer/drag-keep", "/pointer/drag-end"}
 # Routes that carry a body: (largest size in bytes, parser)
 BODIES = {"/pointer/move": (256, movement_payload), "/pointer/scroll": (256, movement_payload),
+          "/pointer/drag-start": (256, drag_payload), "/pointer/drag-end": (256, drag_payload),
+          "/pointer/drag-keep": (256, drag_payload),
+          "/pointer/drag-move": (256, lambda data: drag_payload(data, True)),
           "/keyboard/type": (8192, typing_payload),
           "/unlock": (256, unlock_payload), "/unlock/register": (256, register_payload)}
 
@@ -992,6 +1113,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return
+        if self.path == "/pointer/drag-session":
+            return self.reply(200, {"session": drag.ticket()})
         if self.path == "/unlock/challenge":
             try:
                 return self.reply(200, {"nonce": unlock.challenge()})
@@ -1044,7 +1167,11 @@ class Handler(BaseHTTPRequestHandler):
             kind = self.path.rsplit("/", 1)[1]
             with lock:
                 try:
-                    if self.path == "/pointer/move":
+                    if not kind.startswith("drag-"):
+                        drag.close()
+                    if kind.startswith("drag-"):
+                        drag.command(kind, *data)
+                    elif self.path == "/pointer/move":
                         pointer.move(*data)
                     elif self.path == "/pointer/scroll":
                         pointer.scroll(*data)
@@ -1060,6 +1187,8 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         pointer.click("double" if self.path == "/media/fullscreen" else kind)
                     return self.reply(200, {"ok": True})
+                except ValueError:
+                    return self.reply(409, {"ok": False, "error": "drag expired"})
                 except Exception as error:
                     # Never log what was typed, only that it could not be sent.
                     print(f"input action {self.path} failed: {error}", file=sys.stderr, flush=True)
@@ -1117,6 +1246,7 @@ def main():
     try:
         server.serve_forever()
     finally:
+        drag.close()
         keep_awake.close()
         server.server_close()
 

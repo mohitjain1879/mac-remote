@@ -17,6 +17,8 @@ export type MacStatus = {
   keys?: boolean | null;
   /** Present on helpers with mouse-event support. */
   pointer?: boolean;
+  /** Real left-button dragging, with safe release. */
+  drag?: boolean;
   /** Present on helpers that can type and zoom. */
   keyboard?: boolean;
   /** Present on helpers that can scroll and take three-finger swipes. */

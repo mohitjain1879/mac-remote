@@ -127,3 +127,49 @@ describe("typing", () => {
     q.dispose();
   });
 });
+
+describe("ordered selection delivery", () => {
+  test("start, coalesced drag movement and end remain ordered, with no click", async () => {
+    const sent: PointerCommand[] = [];
+    const q = new PointerQueue(async (c) => { sent.push(c); }, () => {});
+    q.move(2, 1); q.startDrag(); q.drag(10, 2); q.drag(5, 3); q.endDrag(); await tick();
+    expect(sent.map((c) => c.kind)).toEqual(["move", "drag-start", "drag-move", "drag-end"]);
+    expect(sent[2]).toMatchObject({ dx: 15, dy: 5 });
+    const drag = sent.filter((c) => "session" in c);
+    expect(new Set(drag.map((c) => "session" in c ? c.session : null)).size).toBe(1);
+    expect(drag.map((c) => "seq" in c ? c.seq : null)).toEqual([1, 2, 3]); q.dispose();
+  });
+  test("a stationary drag renews its lease until finger lift, then stops", async () => {
+    const sent: PointerCommand[] = [];
+    const q = new PointerQueue(async (c) => { sent.push(c); }, () => {});
+    q.startDrag(); await new Promise((r) => setTimeout(r, 800));
+    expect(sent.map((c) => c.kind)).toEqual(["drag-start", "drag-keep"]);
+    q.endDrag(); await tick(); const count = sent.length;
+    await new Promise((r) => setTimeout(r, 800)); expect(sent).toHaveLength(count); q.dispose();
+  });
+  test("queue pressure cannot discard the final release", async () => {
+    const sent: PointerCommand[] = []; let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const q = new PointerQueue(async (c) => { sent.push(c); if (sent.length === 1) await gate; }, () => {});
+    q.startDrag();
+    for (let i = 0; i < 15; i++) { q.drag(1, 1); q.click("zoomin"); }
+    q.drag(1, 1); q.endDrag(); release(); await tick();
+    expect(sent[sent.length - 1].kind).toBe("drag-end"); q.dispose();
+  });
+  test("lost start acknowledgement gets an independent release, never a repeated start", async () => {
+    const sent: PointerCommand[] = []; const errors: unknown[] = [];
+    const q = new PointerQueue(async (c) => { sent.push(c); if (c.kind === "drag-start") throw Error("lost acknowledgement"); }, (e) => errors.push(e));
+    q.startDrag(); q.drag(10, 1); await tick();
+    expect(sent.map((c) => c.kind)).toEqual(["drag-start", "drag-end"]);
+    expect(errors).toHaveLength(1); q.dispose();
+  });
+  test("leaving while held aborts input and independently releases the same session", async () => {
+    const sent: PointerCommand[] = []; let signal!: AbortSignal;
+    const q = new PointerQueue(async (c, s) => {
+      sent.push(c); if (c.kind === "drag-start") { signal = s; await new Promise<void>((r) => s.addEventListener("abort", () => r())); }
+    }, () => {});
+    q.startDrag(); q.drag(12, 2); q.dispose(); await tick();
+    expect(signal.aborted).toBe(true); expect(sent.map((c) => c.kind)).toEqual(["drag-start", "drag-end"]);
+    expect(sent[1]).toMatchObject({ session: "session" in sent[0] ? sent[0].session : "", seq: 3 });
+  });
+});

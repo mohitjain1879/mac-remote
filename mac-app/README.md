@@ -22,7 +22,7 @@ Install this updated helper with the same command above, then install the update
 Your existing code and start-at-login setup stay the same.
 
 - Tap the touchpad icon just left of Settings to open the touchpad. Slide one finger to move the Mac cursor;
-  tap once to click, twice to double click, and hold still for half a second to right click.
+  tap once to click, twice to double click, and hold still for half a second, then release to right click.
 - The Full screen icon beside Media double clicks at the Mac cursor's current position. Move the cursor onto
   the video first. This toggles full screen only in players that use double click for that action.
 - Pinch with two fingers on the touchpad to zoom: spreading presses Cmd and +, pinching presses Cmd and -,
@@ -31,6 +31,20 @@ Your existing code and start-at-login setup stay the same.
 - Swipe three fingers up to open Mission Control, or left and right to move between desktops and full-screen
   apps. These press Ctrl with the arrow keys, so they need the Mission Control shortcuts under System Settings >
   Keyboard > Keyboard Shortcuts > Mission Control to be switched on, which they are unless you changed them.
+- **Select text:** move the Mac cursor to the start of the text. Hold one finger on the phone’s
+  touchpad for about a third of a second until it says **Slide to select**, then keep that finger down
+  and slide. It says **Dragging** while the left mouse button is held. Lift to finish selection;
+  lifting does not send another click. Hold still for half a second and release for a right-click.
+  Even a longer hold can become selection when you start sliding: no right-click happens until release.
+  Dragging also moves objects in apps that support that, so start over text when you want selection.
+  Adding another finger cancels the drag and releases the mouse; two-finger scroll/pinch and
+  three-finger swipes keep their usual meanings. If the phone disconnects, the helper releases the
+  button after about 2.5 seconds without drag traffic. While dragging, short renewal messages keep
+  a paused selection held; these stop on release and are unrelated to Keep-awake.
+  Update both the helper and phone app to use selection. Existing pairing and Accessibility access
+  stay the same; no new permission is required. If the Mac refuses mouse control, allow python3
+  under Privacy & Security → Accessibility, then restart with
+  `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
 - The keyboard icon at the top of the touchpad opens the phone's keyboard. What you type, Backspace and Return
   go to wherever the Mac's text cursor is. Typed text is never written to the helper's log.
 - The Cursor speed slider under the touchpad is remembered on the phone.

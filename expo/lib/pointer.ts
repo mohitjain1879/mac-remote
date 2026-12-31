@@ -12,7 +12,9 @@ const MAX_BACKSPACES = 256;
 export type PointerClick = "left" | "double" | "right";
 export type PointerZoom = "zoomin" | "zoomout";
 export type PointerSwipe = "swipeup" | "swipeleft" | "swiperight";
+export type DragCommand = { kind: "drag-start" | "drag-move" | "drag-keep" | "drag-end"; session: string; seq: number; dx?: number; dy?: number };
 export type PointerCommand =
+  | DragCommand
   | { kind: "move" | "scroll"; dx: number; dy: number }
   | { kind: "type"; backspaces: number; text: string }
   | { kind: PointerClick | PointerZoom | PointerSwipe };
@@ -117,6 +119,65 @@ export class PointerQueue {
   private disposed = false;
   private timer?: ReturnType<typeof setTimeout>;
   private controller?: AbortController;
+  private dragId?: string;
+  private dragSerial = 0;
+  private dragSequences = new Map<string, number>();
+  private renewal?: ReturnType<typeof setInterval>;
+
+  private dragCommand(kind: DragCommand["kind"], session: string, dx?: number, dy?: number): DragCommand {
+    const seq = (this.dragSequences.get(session) ?? 0) + 1;
+    this.dragSequences.set(session, seq);
+    return { kind, session, seq, ...(dx === undefined ? {} : { dx, dy }) };
+  }
+
+  startDrag() {
+    if (this.disposed || this.dragId) return;
+    const id = `${Date.now().toString(16)}-${++this.dragSerial}`;
+    this.dragId = id;
+    this.push([this.dragCommand("drag-start", id)]);
+    if (this.dragId !== id) return;
+    this.renewal = setInterval(() => {
+      if (this.dragId !== id || this.pending.some((c) => "session" in c && c.session === id)) return;
+      this.push([this.dragCommand("drag-keep", id)]);
+    }, 750);
+  }
+
+  drag(dx: number, dy: number) {
+    const id = this.dragId;
+    if (!id || this.disposed || !Number.isFinite(dx) || !Number.isFinite(dy) || (!dx && !dy)) return;
+    const bounded = (v: number) => Math.max(-MAX_DELTA, Math.min(MAX_DELTA, v));
+    const last = this.pending[this.pending.length - 1];
+    if (last?.kind === "drag-move" && last.session === id) {
+      last.dx = bounded((last.dx ?? 0) + dx);
+      last.dy = bounded((last.dy ?? 0) + dy);
+    } else if (this.pending.length < MAX_QUEUE - 1) {
+      this.pending.push(this.dragCommand("drag-move", id, bounded(dx), bounded(dy)));
+    }
+    this.schedule();
+  }
+
+  endDrag() {
+    const id = this.dragId;
+    if (!id) return;
+    this.dragId = undefined;
+    clearInterval(this.renewal);
+    // The reserved final slot is never used for movement or ordinary input.
+    this.pending.push(this.dragCommand("drag-end", id));
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    void this.drain();
+  }
+
+  private releaseDrags() {
+    clearInterval(this.renewal);
+    this.dragId = undefined;
+    for (const id of this.dragSequences.keys()) {
+      const command = this.dragCommand("drag-end", id);
+      // End is idempotent; an independent best-effort release can overtake an aborted start safely.
+      void this.send(command, new AbortController().signal).catch(() => {});
+    }
+    this.dragSequences.clear();
+  }
 
   constructor(
     private send: (command: PointerCommand, signal: AbortSignal) => Promise<void>,
@@ -140,7 +201,7 @@ export class PointerQueue {
     if (last?.kind === kind) {
       last.dx = clamp(last.dx + dx);
       last.dy = clamp(last.dy + dy);
-    } else if (this.pending.length < MAX_QUEUE) {
+    } else if (this.pending.length < MAX_QUEUE - 1) {
       this.pending.push({ kind, dx: clamp(dx), dy: clamp(dy) });
     }
     this.schedule();
@@ -179,7 +240,9 @@ export class PointerQueue {
 
   private push(commands: PointerCommand[]) {
     if (this.disposed) return;
-    if (this.pending.length + commands.length > MAX_QUEUE) {
+    if (this.pending.length + commands.length > MAX_QUEUE - 1) {
+      this.releaseDrags();
+      this.pending = [];
       this.failed(new Error("The Mac is not keeping up"));
       return;
     }
@@ -205,11 +268,13 @@ export class PointerQueue {
         const command = this.pending.shift()!;
         this.controller = new AbortController();
         await this.send(command, this.controller.signal);
+        if (command.kind === "drag-end") this.dragSequences.delete(command.session);
         if (!this.disposed) this.sent();
       }
     } catch (error) {
       // A timed-out click may already have reached the Mac: never retry it.
       this.pending = [];
+      this.releaseDrags();
       if (!this.disposed) this.failed(error);
     } finally {
       this.running = false;
@@ -218,6 +283,7 @@ export class PointerQueue {
   }
 
   dispose() {
+    this.releaseDrags();
     this.disposed = true;
     clearTimeout(this.timer);
     this.pending = [];

@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { createDragTransport } from "./dragTransport";
 import type { Action, MacStatus } from "./remote";
 import { clampSensitivity, type PointerCommand, SENSITIVITY_DEFAULT } from "./pointer";
 
@@ -62,7 +63,7 @@ async function request<T>(pairing: Pairing, path: string, method: "GET" | "POST"
   if (response.status === 404) throw new MacError("unsupported");
   if (response.status === 403) throw new MacError("denied");
   if (response.status === 500) throw new MacError("control");
-  if (response.status === 409) throw new MacError("notsetup");
+  if (response.status === 409) throw new MacError(path.startsWith("pointer/drag-") ? "control" : "notsetup");
   if (response.status === 410) throw new MacError("closed");
   if (response.status === 422) throw new MacError("refused");
   if (!response.ok) throw new MacError("unreachable");
@@ -80,6 +81,14 @@ export async function sendAction(pairing: Pairing, action: Action): Promise<MacS
     return getStatus(pairing);
   }
   return request<MacStatus>(pairing, action, "POST");
+}
+
+/** A sender per touchpad lifetime; server-issued tickets prevent late starts after release/restart. */
+export function createPointerSender(pairing: Pairing) {
+  return createDragTransport(
+    (path, method, body, signal) => request(pairing, path, method, body, signal),
+    (command, signal) => sendPointer(pairing, command, signal),
+  );
 }
 
 export async function sendPointer(pairing: Pairing, command: PointerCommand, signal?: AbortSignal): Promise<void> {

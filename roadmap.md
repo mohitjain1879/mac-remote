@@ -22,3 +22,7 @@
 - [x] Keep-awake controller, explicit commands, and shared green switch with compact headers.
 - [x] Verify keep-awake tests and Quick view, update both guides, and package helper v13.
 - [ ] Real Mac keep-awake/display and battery check — waits on installing helper v13 and the updated phone app.
+
+- [x] Hold-and-drag selection, stationary hold-release right-click and safe mouse release.
+- [x] Selection tests (50 phone, 41 Mac), Quick view gesture/layout checks, setup guides and helper v14.
+- [ ] Text selection on the real phone and Mac — waits on installing the updated helper and phone app.
