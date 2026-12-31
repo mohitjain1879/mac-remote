@@ -1,7 +1,7 @@
 /** Rules shared by touch gestures, the ordered sender, and their tests. */
 export const TAP_DISTANCE = 6;
 export const DOUBLE_TAP_MS = 280;
-export const HOLD_MS = 500;
+export const HOLD_MS = 800;
 export const POINTER_INTERVAL_MS = 24;
 const MAX_DELTA = 2048;
 const MAX_QUEUE = 32;

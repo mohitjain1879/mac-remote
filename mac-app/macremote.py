@@ -364,6 +364,9 @@ class Pointer:
             raise RuntimeError("macOS could not create the mouse event")
         try:
             self.app.CGEventSetIntegerValueField(event, 1, count)  # kCGMouseEventClickState
+            # No modifiers: a Ctrl or Cmd left over from a swipe or zoom shortcut must not turn
+            # a plain click into a right-click.
+            self.app.CGEventSetFlags(event, 0)
             self.app.CGEventPost(0, event)
         finally:
             keys.cf.CFRelease(event)
@@ -399,6 +402,7 @@ class Pointer:
         if not event:
             raise RuntimeError("macOS could not create the scroll event")
         try:
+            self.app.CGEventSetFlags(event, 0)
             self.app.CGEventPost(0, event)
         finally:
             keys.cf.CFRelease(event)

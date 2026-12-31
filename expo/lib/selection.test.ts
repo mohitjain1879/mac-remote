@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { SelectionTouch } from "./selection";
 
 describe("hold then drag selection", () => {
-  test("quick tap and stationary half-second hold have different release actions", () => {
+  test("quick tap and stationary long hold have different release actions", () => {
     const t = new SelectionTouch(); t.begin(0);
     expect(t.end(100, false)).toBe("tap");
-    t.begin(0); expect(t.end(500, false)).toBe("right");
+    t.begin(0); expect(t.end(500, false)).toBe("tap");
+    t.begin(0); expect(t.end(800, false)).toBe("right");
   });
   test("350ms hold prepares selection but sends no mouse down or right-click", () => {
     const t = new SelectionTouch(); t.begin(0); t.ready(349, true);
@@ -35,6 +36,6 @@ describe("hold then drag selection", () => {
   test("older helpers still move and right-click, never start selection", () => {
     const t = new SelectionTouch(); t.begin(0); t.ready(500, false); expect(t.mode).toBe("pending");
     expect(t.update(10, 0, 800, false)?.mode).toBe("move"); expect(t.end(1000, false)).toBeNull();
-    t.begin(0); expect(t.end(600, false)).toBe("right");
+    t.begin(0); expect(t.end(900, false)).toBe("right");
   });
 });

@@ -26,3 +26,6 @@
 - [x] Hold-and-drag selection, stationary hold-release right-click and safe mouse release.
 - [x] Selection tests (50 phone, 41 Mac), Quick view gesture/layout checks, setup guides and helper v14.
 - [ ] Text selection on the real phone and Mac — waits on installing the updated helper and phone app.
+
+- [x] Tap opening the right-click menu: right-click hold raised to 0.8s, Mac clicks ignore leftover Ctrl/Cmd; helper v15 saved in Files.
+- [ ] Confirm on the real phone and Mac that a tap left-clicks and hold-then-drag selects — waits on installing helper v15 and the updated phone app.

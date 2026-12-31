@@ -544,5 +544,14 @@ class DragTests(unittest.TestCase):
             self.assertEqual(post.call_args.args[0], 6)
             self.assertEqual((post.call_args.args[1].x, post.call_args.args[1].y), (99, 80))
 
+    def test_mouse_and_scroll_events_carry_no_leftover_modifier_keys(self):
+        mouse = m.Pointer.__new__(m.Pointer); mouse.app = unittest.mock.MagicMock()
+        with patch.object(m.keys, 'cf', unittest.mock.MagicMock()), patch.object(mouse, 'check'):
+            mouse.post(1, m.Point(1, 1))
+            event = mouse.app.CGEventCreateMouseEvent.return_value
+            mouse.app.CGEventSetFlags.assert_called_once_with(event, 0)
+            mouse.scroll(0, 5)
+            mouse.app.CGEventSetFlags.assert_called_with(mouse.app.CGEventCreateScrollWheelEvent2.return_value, 0)
+
 
 if __name__ == "__main__": unittest.main()
