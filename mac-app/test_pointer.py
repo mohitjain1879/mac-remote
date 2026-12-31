@@ -646,4 +646,56 @@ class FileTests(unittest.TestCase):
             self.assertIs(m.status()["files"], True)
 
 
+class DiscoveryTests(unittest.TestCase):
+    def library(self):
+        lib = unittest.mock.MagicMock()
+        def register(ref, *args):
+            m.ctypes.cast(ref, m.ctypes.POINTER(m.ctypes.c_void_p))[0] = 123
+            return 0
+        lib.DNSServiceRegister.side_effect = register
+        lib.DNSServiceRefSockFD.return_value = 7
+        return lib
+
+    def test_announcement_only_has_name_port_version_and_cleanup_once(self):
+        lib = self.library()
+        with patch.object(m.ctypes, "CDLL", return_value=lib), patch.object(m.threading, "Thread"):
+            d = m.Discovery(); d.start("Mohit's Mac", 9012)
+            args = lib.DNSServiceRegister.call_args.args
+            self.assertEqual(args[3:8], (b"Mohit's Mac", b"_macremote._tcp", b"local.", None, m.socket.htons(9012)))
+            self.assertEqual(args[8:10], (4, b"\x03v=1"))
+            self.assertNotIn(b"code", args[9])
+            d.close(); d.close()
+            lib.DNSServiceRefDeallocate.assert_called_once()
+
+    def test_registration_failure_is_nonfatal_and_releases(self):
+        lib = self.library(); lib.DNSServiceRegister.side_effect = None
+        lib.DNSServiceRegister.return_value = -1
+        with patch.object(m.ctypes, "CDLL", return_value=lib), patch("sys.stdout", new_callable=io.StringIO) as log:
+            d = m.Discovery(); d.start("Mac", 8765); d.close()
+            self.assertIsNone(d.worker)
+            self.assertIn("manual connection still works", log.getvalue())
+
+    def test_bonjour_socket_failure_releases_registration_without_stopping_control(self):
+        lib = self.library(); lib.DNSServiceRefSockFD.return_value = -1
+        with patch.object(m.ctypes, "CDLL", return_value=lib), patch("sys.stdout", new_callable=io.StringIO):
+            d = m.Discovery(); d.start("Mac", 8765); d.close()
+            lib.DNSServiceRefDeallocate.assert_called_once()
+
+    def test_worker_failure_releases_owned_registration(self):
+        lib = self.library(); lib.DNSServiceProcessResult.return_value = -1
+        with patch.object(m.ctypes, "CDLL", return_value=lib), patch.object(m.threading, "Thread"), \
+             patch.object(m.select, "select", return_value=([7], [], [])), patch("sys.stdout", new_callable=io.StringIO):
+            d = m.Discovery(); d.start("Mac", 8765); d._run(7); d.close()
+            self.assertTrue(d.stopped.is_set())
+            lib.DNSServiceRefDeallocate.assert_called_once()
+
+    def test_multibyte_name_is_valid_and_bounded(self):
+        lib = self.library()
+        with patch.object(m.ctypes, "CDLL", return_value=lib), patch.object(m.threading, "Thread"):
+            d = m.Discovery(); d.start("界" * 50, 8765)
+            label = lib.DNSServiceRegister.call_args.args[3]
+            self.assertLessEqual(len(label), 63); label.decode("utf-8")
+            d.close()
+
+
 if __name__ == "__main__": unittest.main()

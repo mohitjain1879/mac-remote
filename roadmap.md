@@ -38,3 +38,7 @@
 
 - [x] Mac Remote in the phone's Share list: any file, one or several, sent to Desktop/remote-media as soon as the app opens (phone app only; helper v17 unchanged).
 - [ ] Sharing on the real phone — waits on installing the updated phone app. Unverified: that the Android build accepts the new share code, and that files from every app can be read.
+
+- [x] Nearby Mac discovery with code pairing and always-visible manual fallback.
+- [x] Discovery tests (73 phone, 55 Mac), Quick view/manual and isolated discovery fixtures, Android configuration generation, setup guides and helper v18.
+- [ ] Real Android/Mac discovery on Wi-Fi and hotspot — waits on installing helper v18 and the updated phone app. Native Android compilation and real OS permission/discovery behavior remain unverified; this sandbox has no Android build toolchain.

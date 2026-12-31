@@ -15,8 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeepAwakeButton } from "@/components/KeepAwakeButton";
 import { Keycap } from "@/components/Keycap";
 import { LevelMeter } from "@/components/LevelMeter";
-import { PairForm } from "@/components/PairForm";
-import { UnlockSetup } from "@/components/UnlockSetup";
+import { PairSetup } from "@/components/PairSetup";
 import { Text } from "@/components/ui/Text";
 import { WakeButton } from "@/components/WakeButton";
 import { readable } from "@/lib/layout";
@@ -136,7 +135,17 @@ export default function RemoteScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="bg-background"
     >
-      <ScrollView
+      {showForm ? <PairSetup
+        current={pairing}
+        onCancel={pairing ? () => setEditing(false) : undefined}
+        onPaired={(next) => {
+          savePairing(next);
+          setStatus(null);
+          setLink("connecting");
+          setPairing(next);
+          setEditing(false);
+        }}
+      /> :       <ScrollView
         keyboardShouldPersistTaps="handled"
         bounces={false}
         overScrollMode="never"
@@ -149,22 +158,6 @@ export default function RemoteScreen() {
           paddingHorizontal: space.margin,
         }}
       >
-        {showForm ? (
-          <View className="flex-1 justify-center gap-group">
-            <PairForm
-              current={pairing}
-              onCancel={pairing ? () => setEditing(false) : undefined}
-              onPaired={(next) => {
-                savePairing(next);
-                setStatus(null);
-                setLink("connecting");
-                setPairing(next);
-                setEditing(false);
-              }}
-            />
-            {pairing && editing ? <UnlockSetup pairing={pairing} /> : null}
-          </View>
-        ) : (
           <>
             <View className="min-h-[44px] flex-row flex-wrap items-center gap-stack">
               <View
@@ -347,8 +340,7 @@ export default function RemoteScreen() {
               />
             </View>
           </>
-        )}
-      </ScrollView>
+      </ScrollView>}
     </KeyboardAvoidingView>
   );
 }

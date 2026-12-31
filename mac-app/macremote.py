@@ -15,6 +15,8 @@ import math
 import os
 import re
 import secrets
+import select
+import socket
 import shutil
 import subprocess
 import sys
@@ -78,6 +80,82 @@ def computer_name():
         return out.stdout.strip() or "Mac"
     except Exception:
         return "Mac"
+
+
+# ---- local discovery -----------------------------------------------------
+
+class Discovery:
+    """One owned Bonjour registration. No child process, private data or extra dependency."""
+    SERVICE = b"_macremote._tcp"
+    CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32,
+                               ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p)
+
+    def __init__(self):
+        self.ref = ctypes.c_void_p()
+        self.lib = None
+        self.worker = None
+        self.stopped = threading.Event()
+        self.callback = self.CALLBACK(self._registered)
+
+    def _registered(self, ref, flags, error, name, kind, domain, context):
+        if error:
+            print(f"discovery: registration failed ({error}); manual connection still works", flush=True)
+            self.stopped.set()
+
+    def start(self, name, port):
+        try:
+            self.lib = ctypes.CDLL("/usr/lib/libdns_sd.dylib")
+            self.lib.DNSServiceRegister.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32,
+                ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint16, ctypes.c_void_p,
+                self.CALLBACK, ctypes.c_void_p]
+            self.lib.DNSServiceRegister.restype = ctypes.c_int32
+            self.lib.DNSServiceRefSockFD.argtypes = [ctypes.c_void_p]
+            self.lib.DNSServiceRefSockFD.restype = ctypes.c_int
+            self.lib.DNSServiceProcessResult.argtypes = [ctypes.c_void_p]
+            self.lib.DNSServiceProcessResult.restype = ctypes.c_int32
+            self.lib.DNSServiceRefDeallocate.argtypes = [ctypes.c_void_p]
+            self.lib.DNSServiceRefDeallocate.restype = None
+            # DNS-SD names are UTF-8 and limited to 63 bytes. Let Bonjour resolve name collisions.
+            label = name.encode("utf-8")[:63].decode("utf-8", "ignore").encode("utf-8") or b"Mac"
+            txt = b"\x03v=1"
+            error = self.lib.DNSServiceRegister(ctypes.byref(self.ref), 0, 0, label,
+                self.SERVICE, b"local.", None, socket.htons(port), len(txt), txt,
+                self.callback, None)
+            if error or not self.ref.value:
+                raise RuntimeError(f"registration {error}")
+            fd = self.lib.DNSServiceRefSockFD(self.ref)
+            if fd < 0:
+                raise RuntimeError("no discovery socket")
+            self.worker = threading.Thread(target=self._run, args=(fd,), daemon=True)
+            self.worker.start()
+        except Exception as error:
+            print(f"discovery: unavailable ({error}); manual connection still works", flush=True)
+            self.close()
+
+    def _run(self, fd):
+        try:
+            while not self.stopped.is_set():
+                ready, _, _ = select.select([fd], [], [], 0.5)
+                if ready and self.lib.DNSServiceProcessResult(self.ref):
+                    raise RuntimeError("Bonjour connection ended")
+        except Exception as error:
+            print(f"discovery: stopped ({error}); manual connection still works", flush=True)
+        finally:
+            self.stopped.set()
+            self._release()
+
+    def _release(self):
+        if self.lib and self.ref.value:
+            self.lib.DNSServiceRefDeallocate(self.ref)
+            self.ref = ctypes.c_void_p()
+
+    def close(self):
+        self.stopped.set()
+        if self.worker:
+            self.worker.join()
+            self.worker = None
+        self._release()
 
 
 # ---- volume -------------------------------------------------------------
@@ -1415,9 +1493,12 @@ def main():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.code = code
     print(f"Mac Remote helper listening on port {PORT}", flush=True)
+    discovery = Discovery()
+    discovery.start(computer_name(), server.server_address[1])
     try:
         server.serve_forever()
     finally:
+        discovery.close()
         drag.close()
         keep_awake.close()
         server.server_close()

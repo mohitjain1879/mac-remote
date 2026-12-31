@@ -7,6 +7,7 @@ It works over your own Wi-Fi: no account, no cloud, nothing leaves your home net
 
 | | Feature | In short |
 | --- | --- | --- |
+| 📡 | **Find your Mac** | Discover nearby helpers, select your Mac and enter its code; manual entry is always available. |
 | 🔊 | **Volume** | Up, down and mute, also with the phone's own volume buttons. |
 | ☀️ | **Brightness** | Dim or brighten the MacBook's built-in screen. |
 | ⏯️ | **Media keys** | Rewind, Play/Pause, Forward and a one-tap full screen for videos. |
@@ -85,12 +86,13 @@ What can happen now, in order:
    The helper is running.
    Bluetooth: allowed. The Bluetooth icon in the app can switch it.
 
-   Type these into the Mac Remote app on your phone:
+   On the phone, tap Continue on Find your Mac, select this Mac, and enter the code.
+   If it is not listed, tap Can't find your device? and enter the address and code below:
      Address:  192.168.1.20
      Code:     4821
    ```
 
-   Keep this window open; you need the **Address** and the **Code** in Part 2.
+   Keep this window open; you need the **Code** in Part 2. The **Address** is the fallback if discovery cannot find the Mac.
 
 The helper now starts by itself every time you log in to the Mac. You never have to open it.
 
@@ -151,9 +153,26 @@ Good to know:
 2. Android says it cannot install apps from this source. Tap **Settings**, switch on
    **Allow from this source** for your browser or Files app, go back and tap **Install**.
    If Play Protect asks, choose **Install anyway**.
-3. Open **Mac Remote**. Type the **Address** and the 4-digit **Code** that Terminal printed, then
-   tap **Connect**.
-4. Make sure the phone is on the same Wi-Fi as the Mac, not on mobile data.
+3. Make sure the phone and Mac are on the same Wi-Fi, or connect the Mac to the phone's hotspot.
+   Internet access is not required; the two devices must be able to reach each other locally.
+4. Open **Mac Remote**, tap **Continue** on **Find your Mac**, then select your Mac from the list.
+   If Android asks for local network access, choose **Allow**. Android versions that do not require
+   a permission will start discovery without a popup; no Bluetooth or location permission is needed.
+5. Enter the 4-digit **Code** that Terminal printed and tap **Connect**. Discovery fills the address
+   for you, but never bypasses the code. Wrong codes do not save a connection.
+6. **Can't find your device?** is always at the bottom, even when Macs appear. Tap it to enter the
+   **Address** and **Code** manually. A failed or empty scan also offers **Enter address manually**.
+   If Android has blocked local-network access, enable it in the phone's app settings; manual entry
+   cannot bypass that restriction.
+
+Install both the updated phone app and helper to use discovery. The phone app needs a fresh install
+because discovery includes native Android code. Existing saved connections still open the remote
+immediately. **Settings** opens nearby discovery, **Edit saved address** opens manual editing,
+and **Cancel** returns without replacing your saved connection. A changed address is not silently
+saved: reopen Settings and select the Mac again when switching between Wi-Fi and your hotspot.
+
+Discovery runs for about ten seconds and stops when you leave setup or background the app.
+The browser-based Quick view cannot scan real devices and offers manual setup instead.
 
 ## Using it
 
@@ -275,6 +294,7 @@ Good to know:
 
 | What you see | What to do |
 | --- | --- |
+| Nearby discovery finds no Macs | Update both apps, keep the Mac awake with its helper running, and check the same Wi-Fi/hotspot. Guest-network isolation or blocked multicast can hide announcements. Try again, or use **Can't find your device?** for manual entry. |
 | Phone says no Mac answered at that address | Same Wi-Fi on both? Mac awake? Routers sometimes give the Mac a new address: run `bash mac-app/install.sh` again and type the new Address. You can also try the `Name.local` address the installer prints. |
 | Wake icon says the Mac may be fully asleep | A MacBook in deep sleep (lid closed, or a long time on battery) switches Wi-Fi off, so nothing can reach it. Open the lid or press a key. It stays reachable longer when plugged in. |
 | Fingerprint passes but the Mac stays locked | Is the saved password still your Mac password? Run `bash mac-app/install.sh --unlock` again. Is Accessibility on for python3 (Part 1, step 3)? The reason is in `~/.mac-remote/helper.log` on lines starting with "unlock:". |
@@ -337,6 +357,7 @@ Accessibility entry too, delete python3 under Privacy & Security > Accessibility
 | [`mac-app/`](mac-app) | The helper that runs on the Mac: Python that ships with macOS, plus a tiny **Mac Remote** app the installer builds for Bluetooth. |
 | [`expo/`](expo) | The Android phone app (Expo / React Native). |
 
+- Nearby discovery uses Bonjour/mDNS: the helper announces only its name, service port and protocol version; Android uses its built-in Network Service Discovery. The code, password and files are never advertised. An announcement is not authentication.
 - The helper listens on port 8765 on your local network. The phone sends it small requests over
   plain http, each one carrying the 4-digit code. There is no server and no internet traffic.
 - Volume uses macOS's own scripting. Media keys, the touchpad, typing and gestures are real key,

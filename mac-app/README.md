@@ -12,9 +12,33 @@ This small helper runs quietly on your Mac and carries out what the Mac Remote a
    ```
 
    If macOS asks to install "Command Line Tools", click Install, wait, then run the line again.
-3. Terminal prints an **Address** and a 4-digit **Code**. Type both into the app on your phone and tap Connect.
+3. Terminal prints an **Address** and a 4-digit **Code**. In the updated phone app, tap **Continue**
+   on **Find your Mac**, select this Mac, enter its **Code**, and tap **Connect**. Allow local network
+   access if Android asks. No popup is expected on Android versions that do not require permission.
+   **Can't find your device?** is always at the bottom and opens manual **Address** and **Code** entry.
 
 The helper now starts by itself whenever you log in to the Mac.
+
+## Nearby discovery
+
+Install this updated helper and reinstall the updated phone app. The helper announces its Mac name,
+service port and protocol version through macOS's built-in Bonjour library. No extra Mac program
+or package is needed, and no code, password, files or control status is advertised.
+
+Both devices must be on the same Wi-Fi, or the Mac connected to the phone's hotspot. They do not
+need internet. Keep the Mac awake with the helper running. Guest Wi-Fi, device isolation and
+blocked multicast can prevent discovery. An empty or failed scan offers manual entry; the
+**Can't find your device?** link is present even when other Macs are listed.
+
+Settings in the phone app lets you discover again or **Edit saved address**. Saved pairings are
+not silently replaced when the Mac changes network. Cancel keeps the previous connection.
+If discovery alone fails, manual entry may still work; if all local traffic or local-network
+permission is blocked, neither path can connect until that is fixed.
+
+If macOS asks for incoming connections or local-network access for the helper, choose **Allow**.
+If access was denied, enable the helper in the corresponding Firewall or Privacy & Security setting,
+then restart it with `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"` and try again.
+Bonjour failures are logged as `discovery:` in `~/.mac-remote/helper.log`; they do not stop manual control.
 
 ## Touchpad and full screen
 

@@ -30,6 +30,7 @@
     "plugins": [
       "./plugins/lovable-android-min-sdk",
       "./plugins/allow-local-network",
+      "./plugins/mac-discovery",
       "./plugins/phone-volume-keys",
       "./plugins/receive-shared-files",
       "expo-router",
