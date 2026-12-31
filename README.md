@@ -1,16 +1,44 @@
 # Mac Remote
 
-Control a Mac from an Android phone over your home Wi-Fi: volume, screen brightness, media keys,
-a touchpad with clicks and pinch zoom, typing from the phone's keyboard, a Bluetooth switch, and
-waking and unlocking the Mac with the phone's fingerprint.
+**Your Android phone as a remote, touchpad, keyboard and file sender for your Mac.**
+It works over your own Wi-Fi: no account, no cloud, nothing leaves your home network.
 
-Nothing goes over the internet and there is no account. The phone talks straight to a small helper
-running on the Mac, and both must be on the same Wi-Fi.
+## What it can do
 
-| Folder | What it is |
-| --- | --- |
-| [`mac-app/`](mac-app) | The helper that runs on the Mac (Python that ships with macOS, plus a tiny Bluetooth app built during install). |
-| [`expo/`](expo) | The Android phone app (Expo / React Native). |
+| | Feature | In short |
+| --- | --- | --- |
+| 🔊 | **Volume** | Up, down and mute, also with the phone's own volume buttons. |
+| ☀️ | **Brightness** | Dim or brighten the MacBook's built-in screen. |
+| ⏯️ | **Media keys** | Rewind, Play/Pause, Forward and a one-tap full screen for videos. |
+| 🖱️ | **Touchpad** | Move, click, double click, right click, with adjustable cursor speed. |
+| ✍️ | **Text selection and drag** | Hold, then slide, exactly like holding the mouse button. |
+| 👆 | **Gestures** | Two-finger scroll, pinch to zoom, three-finger swipes for Mission Control and desktops. |
+| ⌨️ | **Keyboard** | Type on the phone's keyboard, the text appears on the Mac. |
+| 🔓 | **Wake and unlock** | Light up a dark screen, and unlock the Mac with the phone's fingerprint. |
+| ☕ | **Keep awake** | One tap stops the Mac and its screen from sleeping; one tap lets it sleep again. |
+| 🔵 | **Bluetooth switch** | See whether the Mac's Bluetooth is on and switch it. |
+| 📁 | **Send files** | Send any files, several at once, to `Desktop/remote-media` on the Mac. |
+| 📤 | **Share to Mac** | Mac Remote appears in Android's Share list, so any app can send files to the Mac. |
+
+Why it is pleasant to live with:
+
+- **Private.** The phone talks straight to a small helper on the Mac. There is no server in between.
+- **Nothing to install on the Mac** beyond Apple's own Command Line Tools. The helper is Python
+  that ships with macOS.
+- **Always there.** The helper starts by itself when you log in to the Mac.
+- **Careful.** Typed text and file names are never logged, the Mac password never leaves the
+  Mac's Keychain, and files are never overwritten or left half-copied.
+
+## Contents
+
+- [What you need](#what-you-need)
+- [Part 1: Set up the Mac](#part-1-set-up-the-mac)
+- [Part 2: Set up the phone](#part-2-set-up-the-phone)
+- [Using it](#using-it)
+- [When something does not work](#when-something-does-not-work)
+- [Updating](#updating) · [Removing it from the Mac](#removing-it-from-the-mac)
+- [Safety](#safety)
+- [How it works](#how-it-works)
 
 ## What you need
 
@@ -129,37 +157,119 @@ Good to know:
 
 ## Using it
 
-- **Volume**: the on-screen buttons, or the phone's own volume buttons while the app is open.
+The main screen has the volume, brightness and media buttons. The row of icons at the top is, from
+left to right: **Wake / Unlock**, **Keep awake**, **Touchpad**, **Bluetooth**, **Send files** and
+**Settings**. The Mac must be on, awake and on the same Wi-Fi as the phone.
+
+### Volume, brightness and media
+
+- **Volume**: the on-screen buttons, or the phone's own volume buttons while the app is open
+  (the phone's own volume is left alone).
 - **Brightness**: the MacBook's built-in screen only.
 - **Media keys**: Rewind, Play/Pause and Forward press Left arrow, Space and Right arrow on the Mac.
   They go to whichever app is in front, so click the video or player window on the Mac first.
 - **Full screen**: double clicks where the Mac's cursor is. Put the cursor over the video first.
-- **Wake / unlock** (first icon at the top, also on the touchpad): lights the Mac's screen up. While
-  the Mac is locked the icon is a padlock: tap it, touch the phone's fingerprint sensor, and the Mac
-  unlocks (after the optional setup in Part 1, step 4). Without that setup it only wakes the screen.
-- **Touchpad** (icon at the top): slide to move, tap to click, double tap to double click, hold
-  still for about a second, then release to right click, slide two fingers to scroll, swipe three fingers up for Mission Control or left and right to
-  change desktop (sends Ctrl with the arrow keys), pinch with two fingers to zoom (sends Cmd + and Cmd -,
-  so it works in browsers, Preview and most document apps). The slider underneath sets cursor speed.
-- **Select text:** move the Mac cursor to the start of the text. Hold one finger on the phone’s
-  touchpad for just under half a second until it says **Ready to select** and the phone gives a small tick, then keep that finger down
-  and slide. It says **Selecting** while the left mouse button is held. Lift to finish selection;
-  lifting does not send another click. Hold still for about a second and release for a right-click.
-  Even a longer hold can become selection when you start sliding: no right-click happens until release.
-  Dragging also moves objects in apps that support that, so start over text when you want selection.
-  Adding another finger cancels the drag and releases the mouse; two-finger scroll/pinch and
-  three-finger swipes keep their usual meanings. If the phone disconnects, the helper releases the
-  button after about 2.5 seconds without drag traffic. While dragging, short renewal messages keep
-  a paused selection held; these stop on release and are unrelated to Keep-awake.
-  Update both the helper and phone app to use selection. Existing pairing and Accessibility access
-  stay the same; no new permission is required. If the Mac refuses mouse control, allow python3
-  under Privacy & Security → Accessibility, then restart with
-  `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
-- **Keyboard** (icon at the top of the touchpad): opens the phone's keyboard. What you type goes to
-  wherever the Mac's text cursor is, so click into a text field first. Typed text is never logged.
-- **Bluetooth** (icon between touchpad and Settings): blue when the Mac's Bluetooth is on, grey
-  when off; tap to switch. Switching it off disconnects Bluetooth keyboards, mice and headphones.
-  If you change Bluetooth on the Mac itself, the icon can take about ten seconds to catch up.
+
+### Touchpad
+
+Tap the touchpad icon at the top. The slider underneath sets the cursor speed.
+
+| On the phone | On the Mac |
+| --- | --- |
+| Slide one finger | Move the cursor |
+| Tap | Click |
+| Double tap | Double click |
+| Hold still about a second, then lift | Right click (sent when you lift) |
+| Hold just under half a second, then slide | Hold the mouse button and drag: select text, move things |
+| Slide two fingers | Scroll |
+| Pinch two fingers | Zoom in and out (Cmd + and Cmd -) |
+| Swipe three fingers up | Mission Control (Ctrl + Up) |
+| Swipe three fingers left or right | Change desktop (Ctrl + Left / Right) |
+
+The touchpad tells you what it understood: **Ready to select** with a small tick after the short
+hold, **Selecting** while the button is held, **Release to right-click** with a stronger vibration
+after the long hold, and **Click sent**, **Double-click sent** or **Right-click sent** afterwards.
+
+**Selecting text:** move the cursor to where the text starts, hold until **Ready to select**, then
+slide with the same finger and lift where the selection should end. Lifting does not send an extra
+click. Sliding always wins over right click, even after a long hold. Adding another finger cancels
+the drag and releases the button. If the phone loses Wi-Fi in the middle of a drag, the Mac lets go
+of the button by itself after about 2.5 seconds.
+
+Pinch zoom works in browsers, Preview and most document apps, because it sends their zoom shortcuts.
+
+### Keyboard
+
+The keyboard icon at the top of the touchpad opens the phone's keyboard. What you type goes to
+wherever the Mac's text cursor is, so click into a text field first. Typed text is never logged.
+
+### Wake and unlock
+
+The first icon at the top, also on the touchpad, lights the Mac's screen up. While the Mac is
+locked the icon is a padlock: tap it, touch the phone's fingerprint sensor, and the Mac unlocks
+(after the optional setup in Part 1, step 4). Without that setup it only wakes the screen.
+
+### Keep awake
+
+The coffee-cup icon beside Wake / Unlock, on the main screen and the touchpad. Tap once: it turns
+green and keeps both the Mac and its screen awake. Tap again to let the Mac sleep as usual.
+
+- The phone sends one command per tap. After that the Mac keeps itself awake with macOS's built-in
+  `caffeinate -d -i`, with no fake key presses, mouse movements or repeated messages from the
+  phone. It carries on after you close the app or the phone leaves the Wi-Fi.
+- If the screen is already dark, switching it on lights the screen once. It does not unlock the Mac.
+- It needs no extra permission. Its own cost is tiny, but an awake Mac with a lit screen
+  **uses more battery than a sleeping one**, so switch it off when you are done.
+- It does not override closing the lid, choosing Sleep, shutting down or low-battery protection.
+- It starts **off** after the Mac or the helper restarts.
+- To stop it from the Mac when the phone is not around, restart the helper:
+
+  ```
+  launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"
+  ```
+
+  Do not kill every `caffeinate` process: other apps may have their own. `pmset -g assertions`
+  shows everything that is currently keeping the Mac awake.
+
+### Bluetooth
+
+The icon between Touchpad and Send files is blue when the Mac's Bluetooth is on and grey when it
+is off; tap to switch. Switching it off disconnects Bluetooth keyboards, mice and headphones. If
+you change Bluetooth on the Mac itself, the icon can take about ten seconds to catch up.
+
+### Send files
+
+**From the app:** tap the page-with-arrow icon just left of Settings. The phone's file picker
+opens; pick one file or several, of any kind.
+
+**From any other app:** in Gallery, Files, WhatsApp or anywhere else, select one file or several,
+tap **Share** and choose **Mac Remote**. The app opens and sends them right away. Sharing plain
+text or a link (no file) sends nothing.
+
+Either way, the files are copied one after another into **Desktop/remote-media** on the Mac (the
+folder is created the first time). The app shows which file is going ("2 of 5 · 40%") with a
+**Cancel** button, then says how many arrived. The files stay on the phone.
+
+**First time only:** macOS may ask whether **python3** may access files in your **Desktop** folder.
+Choose **Allow**, then send the files again. If no question appears and the phone says the Mac
+refused its Desktop folder, open System Settings > Privacy & Security > Files and Folders, switch
+**Desktop Folder** on under python3, and restart the helper with
+`launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
+
+Good to know:
+
+- Files keep the names they have on the phone. Only these are adjusted: a name that is already
+  taken becomes `photo 2.jpg` (nothing is overwritten), a `:` becomes `-`, a leading dot is
+  dropped so the file is not hidden, and a file with no ending gets one when its contents are a
+  known kind (`.jpg`, `.png`, `.heic`, `.mp4`, `.pdf` and other common ones).
+- A file appears in the folder only once it has fully arrived. A cancelled or interrupted file is
+  removed from the Mac, and the remaining files are not sent.
+- If the Mac is not reachable, the icon is dimmed; nothing is sent and nothing is saved for later.
+  If the phone is not connected to a Mac when you share, it says so; connect, then share again.
+- A file that does not fit on the Mac's disk is refused and the phone says so.
+- Keep the app open on the phone until the transfer finishes.
+- Only the paired phone can send files, and they can only land in that one folder. The helper's
+  log records how many bytes arrived, never file names.
 
 ## When something does not work
 
@@ -175,6 +285,11 @@ Good to know:
 | Bluetooth icon does not switch | System Settings > Privacy & Security > Bluetooth: switch **Mac Remote** on. Then tap the icon again. |
 | Keyboard icon is greyed out | The Mac is running an older helper. Run `bash mac-app/install.sh` again. |
 | "Could not build the Bluetooth switch" during install | Everything else still works. The reason is in `~/.mac-remote/bluetooth-build.log`. |
+| Keep awake, Send files or the keyboard icon says to update the Mac helper | The Mac is running an older helper. Run `bash mac-app/install.sh` again from the newest code. |
+| Send files icon is dimmed | The Mac is not reachable: check Wi-Fi and that the Mac is awake. |
+| Phone says the Mac refused its Desktop folder | System Settings > Privacy & Security > Files and Folders: switch **Desktop Folder** on under python3, then restart the helper (command in Part 1, step 3). |
+| Mac Remote is missing from the Share list | Install the newest phone app; older installs do not have it. |
+| A tap shows **Click sent** but the Mac opens a menu | The cause is on the Mac: check that no Ctrl key is stuck, and install the newest helper. |
 | The Mac briefly shows a "Mac Remote" message | That is the helper saying what failed. It closes by itself. |
 
 To watch what the Mac is doing while you tap things on the phone:
@@ -213,65 +328,26 @@ Accessibility entry too, delete python3 under Privacy & Security > Accessibility
 - The code alone cannot unlock the Mac. Unlocking also needs a secret key that the phone only
   releases after a fingerprint check; the Mac password itself stays in the Mac's Keychain. That key
   crosses your Wi-Fi once, during the two-minute setup, so do the setup on your home network.
+- Typed text, file names and the Mac password are never written to the helper's log.
 
-## Keep the Mac and screen awake
+## How it works
 
-The coffee-cup icon immediately beside Wake/Unlock (on the main screen and touchpad) is **Keep-awake**.
-Tap once: it turns green and keeps both the Mac and its screen awake. Tap again to turn it off.
-If the display is already dark but the helper is reachable, enabling wakes it once. This does not
-unlock the Mac or bypass its password.
+| Folder | What it is |
+| --- | --- |
+| [`mac-app/`](mac-app) | The helper that runs on the Mac: Python that ships with macOS, plus a tiny **Mac Remote** app the installer builds for Bluetooth. |
+| [`expo/`](expo) | The Android phone app (Expo / React Native). |
 
-The phone sends only one on/off command per tap. Mac Remote holds macOS's built-in
-`caffeinate -d -i` sleep-prevention request locally, with no repeated key presses, mouse movements,
-or keep-awake pings. It continues after you close the phone app or lose Wi-Fi. Normal status
-refreshes while the app is open do not maintain keep-awake.
-
-No additional permission or package is needed for keep-awake. Its own overhead is light, but an
-awake Mac and lit screen **will use more battery than a sleeping Mac**. Turn it off when not needed.
-It does not override closing the lid, manual sleep, shutdown, or low-battery protections.
-
-It starts **off** after restarting the helper or Mac. To stop it from the Mac if the phone is unavailable,
-restart just Mac Remote's helper in Terminal:
-
-```bash
-launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"
-```
-
-Do not kill every `caffeinate` process: other apps may be using their own. Turning this feature off
-releases only Mac Remote's request, so another app can still prevent sleep. To inspect macOS's
-current sleep-prevention requests, run `pmset -g assertions`.
-
-Install the new helper and updated phone app to use the icon. An older helper shows an update
-message when tapped rather than claiming keep-awake is on.
-
-## Send files from the phone to the Mac
-
-The page-with-arrow icon just left of Settings on the main screen is **Send files**.
-
-1. Tap it. The phone's own file picker opens; pick one file or several, of any kind.
-2. The files are copied one after another into **Desktop/remote-media** on the Mac (the folder is
-   created the first time). The remote shows which file is going ("2 of 5 · 40%") and a **Cancel**
-   button, then says how many arrived. The files stay on the phone.
-3. **First time only:** macOS may ask whether **python3** may access files in your **Desktop**
-   folder. Choose **Allow**, then send the files again. If no question appears and the phone says
-   the Mac refused its Desktop folder, open System Settings → Privacy & Security → Files and
-   Folders, switch **Desktop Folder** on under python3, and restart the helper with
-   `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
-
-**From another app (Share):** in Gallery, Files, WhatsApp or any other app, select one file or
-several, tap **Share** and choose **Mac Remote** from the list. Mac Remote opens and sends them
-right away, with the same progress and **Cancel**. If the phone is not connected to a Mac yet, it
-says so and nothing is sent; connect, then share again. Sharing plain text or a link (no file)
-sends nothing. This needs the phone app installed again after this feature was added.
-
-Good to know:
-
-- The Mac must be on, awake and on the same Wi-Fi. If it is not, the icon is dimmed; nothing is
-  sent and nothing is queued for later.
-- Nothing is overwritten: a second `photo.jpg` is saved as `photo 2.jpg`.
-- A file appears in the folder only once it has fully arrived. A cancelled or interrupted file is
-  removed from the Mac, and the remaining files are not sent.
-- A file that does not fit on the Mac's disk is refused and the phone says so.
-- Keep the remote open on the phone until the transfer finishes.
-- Only the paired phone can send files, and they can only land in that one folder. The helper's
-  log records how many bytes arrived, never file names.
+- The helper listens on port 8765 on your local network. The phone sends it small requests over
+  plain http, each one carrying the 4-digit code. There is no server and no internet traffic.
+- Volume uses macOS's own scripting. Media keys, the touchpad, typing and gestures are real key,
+  mouse and scroll events, which is why macOS asks for Accessibility access.
+- Scroll is sent as real scroll-wheel events. Three-finger swipes and pinch are sent as the Mac's
+  own shortcuts (Ctrl + arrows, Cmd + and Cmd -), because macOS has no public way to post trackpad
+  gestures.
+- Bluetooth is read and switched by the small **Mac Remote** app, because macOS only grants
+  Bluetooth access to a real app.
+- Waking uses `caffeinate -u`. Unlocking: the phone proves itself with a one-time signed answer
+  using a key it only releases after a fingerprint check; the helper then reads the Mac password
+  from the Keychain and types it, and only while the lock screen is showing.
+- Files travel one per request and are written to a hidden temporary file, then renamed into
+  place when complete.
