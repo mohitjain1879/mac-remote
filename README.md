@@ -174,6 +174,17 @@ saved: reopen Settings and select the Mac again when switching between Wi-Fi and
 Discovery runs for about ten seconds and stops when you leave setup or background the app.
 The browser-based Quick view cannot scan real devices and offers manual setup instead.
 
+### Without internet, or on the phone's hotspot
+
+The phone talks to the Mac directly through your router, never through the internet, so everything
+keeps working when the internet is down as long as both devices stay on the same Wi-Fi.
+
+A phone hotspot works too, even with mobile data off: connect the Mac to the hotspot, open
+**Settings** in the app and tap **Find my Mac** again. The Mac gets a different address on every
+network, so a connection saved at home shows **Mac unreachable** on the hotspot until you do this.
+If the search finds nothing there, read the Mac's address with `ipconfig getifaddr en0` in Terminal
+and enter it under **Can't find your device?**; the code stays the same.
+
 ## Using it
 
 The main screen has the volume, brightness and media buttons. The row of icons at the top is, from
@@ -294,7 +305,10 @@ Good to know:
 
 | What you see | What to do |
 | --- | --- |
-| Nearby discovery finds no Macs | Update both apps, keep the Mac awake with its helper running, and check the same Wi-Fi/hotspot. Guest-network isolation or blocked multicast can hide announcements. Try again, or use **Can't find your device?** for manual entry. |
+| Nearby discovery finds no Macs | Update both apps, keep the Mac awake with its helper running, and check the same Wi-Fi/hotspot. Guest-network isolation or blocked multicast can hide announcements. Try again, or use **Can't find your device?** for manual entry. Then check the Mac with the two rows below. |
+| Is the Mac announcing itself? | Run `dns-sd -B _macremote._tcp` in Terminal (Ctrl+C stops it). Your Mac's name should appear within a few seconds. If nothing appears under `...STARTING...`, the Mac is not announcing: see the next row. |
+| Helper log says `discovery: unavailable` or mentions `libdns_sd.dylib` | Run `tail -n 20 ~/.mac-remote/helper.log`. A working helper logs `discovery: announcing this Mac to nearby phones`. Older helpers looked for a file that current macOS no longer has; download the latest code and run `bash mac-app/install.sh` again. |
+| Phone says **Mac unreachable** after changing network | The Mac has a new address on the new Wi-Fi or hotspot. Open **Settings**, tap **Find my Mac** and select it again, or enter the new address manually. |
 | Phone says no Mac answered at that address | Same Wi-Fi on both? Mac awake? Routers sometimes give the Mac a new address: run `bash mac-app/install.sh` again and type the new Address. You can also try the `Name.local` address the installer prints. |
 | Wake icon says the Mac may be fully asleep | A MacBook in deep sleep (lid closed, or a long time on battery) switches Wi-Fi off, so nothing can reach it. Open the lid or press a key. It stays reachable longer when plugged in. |
 | Fingerprint passes but the Mac stays locked | Is the saved password still your Mac password? Run `bash mac-app/install.sh --unlock` again. Is Accessibility on for python3 (Part 1, step 3)? The reason is in `~/.mac-remote/helper.log` on lines starting with "unlock:". |
@@ -357,7 +371,7 @@ Accessibility entry too, delete python3 under Privacy & Security > Accessibility
 | [`mac-app/`](mac-app) | The helper that runs on the Mac: Python that ships with macOS, plus a tiny **Mac Remote** app the installer builds for Bluetooth. |
 | [`expo/`](expo) | The Android phone app (Expo / React Native). |
 
-- Nearby discovery uses Bonjour/mDNS: the helper announces only its name, service port and protocol version; Android uses its built-in Network Service Discovery. The code, password and files are never advertised. An announcement is not authentication.
+- Nearby discovery uses Bonjour/mDNS: the helper announces only its name, service port and protocol version; Android uses its built-in Network Service Discovery. The code, password and files are never advertised. An announcement is not authentication. The helper registers through the Bonjour functions built into macOS's system library and falls back to macOS's own `dns-sd` tool, so nothing extra is installed.
 - The helper listens on port 8765 on your local network. The phone sends it small requests over
   plain http, each one carrying the 4-digit code. There is no server and no internet traffic.
 - Volume uses macOS's own scripting. Media keys, the touchpad, typing and gestures are real key,
