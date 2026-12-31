@@ -1,3 +1,4 @@
+import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 
 import type { DropFile } from "./fileDrop";
@@ -9,14 +10,15 @@ export type PickedFile = DropFile & {
 
 /** The phone's own file picker: any type, several at once. Empty when the person backs out. */
 export async function pickFiles(): Promise<PickedFile[]> {
-  const picked = await File.pickFileAsync({ multipleFiles: true, mimeTypes: "*/*" });
+  // The document picker reports each file's real name; expo-file-system only sees the content
+  // address ("image:35204"). Nothing is copied first, so a large video is read straight from where it is.
+  const picked = await getDocumentAsync({ multiple: true, type: "*/*", copyToCacheDirectory: false });
   if (picked.canceled) return [];
-  return picked.result.map((file) => {
-    let size: number | null = null;
-    try { size = typeof file.size === "number" && file.size >= 0 ? file.size : null; } catch {}
+  return picked.assets.map((asset) => {
+    const file = new File(asset.uri);
     return {
-      name: file.name || "file",
-      size,
+      name: asset.name || "file",
+      size: typeof asset.size === "number" && asset.size >= 0 ? asset.size : null,
       upload: async (url, headers, onProgress, signal) => {
         const result = await file.upload(url, {
           headers, signal,

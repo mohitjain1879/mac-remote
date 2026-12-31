@@ -34,4 +34,4 @@
 - [ ] Confirm on the real phone that a tap shows "Click sent" — if it does and the Mac still opens a menu, the cause is on the Mac.
 
 - [x] Send files: icon left of Settings, any files, several at once, into the Mac's Desktop/remote-media; helper v17 saved in Files (adds the missing file ending to photos named without one).
-- [ ] Send files on the real phone and Mac — waits on installing helper v17. Unverified on the real Mac: that photos now open, and whether macOS asks for Desktop access for the background helper.
+- [ ] Send files on the real phone and Mac — waits on installing helper v17 and the updated phone app (files should now keep the phone's names). Unverified on the real Mac: that photos now open, and whether macOS asks for Desktop access for the background helper.
