@@ -95,7 +95,34 @@ class Discovery:
         self.lib = None
         self.worker = None
         self.stopped = threading.Event()
+        self.child = None
         self.callback = self.CALLBACK(self._registered)
+
+    # Modern macOS keeps the Bonjour functions inside the system library; the old separate file is gone.
+    LIBRARIES = ("/usr/lib/libSystem.B.dylib", "/usr/lib/system/libsystem_dnssd.dylib", None,
+                 "/usr/lib/libdns_sd.dylib")
+
+    def _library(self):
+        problem = None
+        for path in self.LIBRARIES:
+            try:
+                lib = ctypes.CDLL(path)
+                if hasattr(lib, "DNSServiceRegister"):
+                    return lib
+            except Exception as error:
+                problem = error
+        raise RuntimeError(f"no Bonjour library ({problem})")
+
+    def _tool(self, name, port):
+        """Fallback: macOS's own dns-sd tool holds the announcement for as long as it runs."""
+        try:
+            self.child = subprocess.Popen(["/usr/bin/dns-sd", "-R", name, self.SERVICE.decode(), "local.",
+                                           str(port), "v=1"], stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print("discovery: announcing this Mac to nearby phones (dns-sd tool)", flush=True)
+        except Exception as error:
+            self.child = None
+            print(f"discovery: unavailable ({error}); manual connection still works", flush=True)
 
     def _registered(self, ref, flags, error, name, kind, domain, context):
         if error:
@@ -106,7 +133,7 @@ class Discovery:
 
     def start(self, name, port):
         try:
-            self.lib = ctypes.CDLL("/usr/lib/libdns_sd.dylib")
+            self.lib = self._library()
             self.lib.DNSServiceRegister.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32,
                 ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
                 ctypes.c_char_p, ctypes.c_uint16, ctypes.c_uint16, ctypes.c_void_p,
@@ -132,8 +159,9 @@ class Discovery:
             self.worker = threading.Thread(target=self._run, args=(fd,), daemon=True)
             self.worker.start()
         except Exception as error:
-            print(f"discovery: unavailable ({error}); manual connection still works", flush=True)
+            print(f"discovery: built-in announcement failed ({error}); trying the dns-sd tool", flush=True)
             self.close()
+            self._tool(label.decode("utf-8") if "label" in locals() else (name[:63] or "Mac"), port)
 
     def _run(self, fd):
         try:
@@ -158,6 +186,11 @@ class Discovery:
             self.worker.join()
             self.worker = None
         self._release()
+        if self.child:
+            child, self.child = self.child, None
+            with contextlib_suppress(Exception):
+                child.terminate()
+                child.wait(timeout=2)
 
 
 # ---- volume -------------------------------------------------------------

@@ -41,4 +41,4 @@
 
 - [x] Nearby Mac discovery with code pairing and always-visible manual fallback.
 - [x] Discovery tests (73 phone, 55 Mac), Quick view/manual and isolated discovery fixtures, Android configuration generation, setup guides and helper v18.
-- [ ] Real Android/Mac discovery on Wi-Fi and hotspot — first real try found no Mac; phone search made more tolerant and helper v19 logs its announcement. Waits on the user's `dns-sd -B _macremote._tcp` result and a retry with helper v19 and the updated phone app. Native Android compilation and real OS permission/discovery behavior remain unverified; this sandbox has no Android build toolchain.
+- [ ] Real Android/Mac discovery on Wi-Fi and hotspot — the Mac never announced itself (old Bonjour library path missing on modern macOS); helper v20 uses the system library with the dns-sd tool as fallback. Waits on the user's retest.

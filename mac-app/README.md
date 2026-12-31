@@ -39,7 +39,8 @@ If macOS asks for incoming connections or local-network access for the helper, c
 If access was denied, enable the helper in the corresponding Firewall or Privacy & Security setting,
 then restart it with `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"` and try again.
 Bonjour failures are logged as `discovery:` in `~/.mac-remote/helper.log`; they do not stop manual control.
-A working announcement logs `discovery: announcing this Mac to nearby phones`. To see what the Mac
+The helper announces through the Bonjour functions built into macOS and, if those are missing, through
+macOS's own `dns-sd` tool. A working announcement logs `discovery: announcing this Mac to nearby phones`. To see what the Mac
 announces, run `dns-sd -B _macremote._tcp` in Terminal (Ctrl+C stops it); your Mac's name should appear.
 
 ## Touchpad and full screen

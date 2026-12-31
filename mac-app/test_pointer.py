@@ -671,14 +671,40 @@ class DiscoveryTests(unittest.TestCase):
         lib = self.library(); lib.DNSServiceRegister.side_effect = None
         lib.DNSServiceRegister.return_value = -1
         with patch.object(m.ctypes, "CDLL", return_value=lib), patch("sys.stdout", new_callable=io.StringIO) as log:
-            d = m.Discovery(); d.start("Mac", 8765); d.close()
+            d = m.Discovery()
+            with patch.object(m.subprocess, "Popen", side_effect=OSError("no tool")):
+                d.start("Mac", 8765)
+            d.close()
             self.assertIsNone(d.worker)
             self.assertIn("manual connection still works", log.getvalue())
+
+    def test_missing_old_library_file_uses_the_system_library(self):
+        lib = self.library()
+        def load(path):
+            if path != "/usr/lib/libSystem.B.dylib":
+                raise OSError("no such file")
+            return lib
+        with patch.object(m.ctypes, "CDLL", side_effect=load), patch.object(m.threading, "Thread"):
+            d = m.Discovery(); d.start("Mac", 8765)
+            lib.DNSServiceRegister.assert_called_once()
+            d.close()
+
+    def test_no_library_falls_back_to_owned_dns_sd_tool_and_stops_it(self):
+        with patch.object(m.ctypes, "CDLL", side_effect=OSError("no such file")), \
+             patch.object(m.subprocess, "Popen") as popen, patch("sys.stdout", new_callable=io.StringIO):
+            d = m.Discovery(); d.start("Mohit's Mac", 9012)
+            self.assertEqual(popen.call_args.args[0], ["/usr/bin/dns-sd", "-R", "Mohit's Mac", "_macremote._tcp",
+                                                       "local.", "9012", "v=1"])
+            d.close(); d.close()
+            popen.return_value.terminate.assert_called_once()
 
     def test_bonjour_socket_failure_releases_registration_without_stopping_control(self):
         lib = self.library(); lib.DNSServiceRefSockFD.return_value = -1
         with patch.object(m.ctypes, "CDLL", return_value=lib), patch("sys.stdout", new_callable=io.StringIO):
-            d = m.Discovery(); d.start("Mac", 8765); d.close()
+            d = m.Discovery()
+            with patch.object(m.subprocess, "Popen"):
+                d.start("Mac", 8765)
+            d.close()
             lib.DNSServiceRefDeallocate.assert_called_once()
 
     def test_worker_failure_releases_owned_registration(self):
