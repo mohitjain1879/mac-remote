@@ -20,6 +20,7 @@ import { UnlockSetup } from "@/components/UnlockSetup";
 import { Text } from "@/components/ui/Text";
 import { WakeButton } from "@/components/WakeButton";
 import { readable } from "@/lib/layout";
+import { FileDropButton, FileDropProgress, useFileDrop } from "@/components/FileDrop";
 import { getStatus, loadPairing, MacError, type MacFailure, type Pairing, savePairing, sendAction } from "@/lib/mac";
 import { type Action, actionForKey, type MacStatus, predict } from "@/lib/remote";
 import { symbolProps } from "@/lib/symbols";
@@ -123,6 +124,7 @@ export default function RemoteScreen() {
     run(pairing);
   }
 
+  const drop = useFileDrop(pairing);
   const showForm = loaded && (!pairing || editing);
   const problem = link !== "ok" && link !== "connecting";
   const volume = status?.volume ?? null;
@@ -206,6 +208,7 @@ export default function RemoteScreen() {
                     tintColor={status?.bluetooth === true ? colors.bluetooth : colors.mutedForeground}
                   />
                 </Pressable>
+                <FileDropButton reachable={link === "ok"} supported={!!status?.files} busy={drop.busy} onPress={drop.start} />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Change Mac"
@@ -225,6 +228,7 @@ export default function RemoteScreen() {
                   <Text className="text-[15px] font-semibold text-foreground">Retry</Text>
                 </Pressable>
               ) : null}
+            {drop.progress ? <FileDropProgress progress={drop.progress} onCancel={drop.cancel} /> : null}
 
             {/* The figure takes whatever height the keys leave, so the whole remote fits one screen. */}
             <View

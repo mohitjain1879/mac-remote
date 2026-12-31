@@ -153,3 +153,15 @@ current sleep-prevention requests, run `pmset -g assertions`.
 
 Install the new helper and updated phone app to use the icon. An older helper shows an update
 message when tapped rather than claiming keep-awake is on.
+
+## Files from the phone
+
+The **Send files** icon on the remote (left of Settings) copies files you pick on the phone into
+**Desktop/remote-media**. The first time a file arrives, macOS may ask whether **python3** may
+access your **Desktop** folder: choose **Allow** and send again. If it never asks and the phone
+says the Mac refused its Desktop folder, switch **Desktop Folder** on for python3 under System
+Settings → Privacy & Security → Files and Folders, then restart the helper with
+`launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
+
+Existing files are never overwritten (`name 2.ext`), half-sent files are removed, and the log
+records sizes only, never file names. Removing the helper leaves the folder and its files alone.

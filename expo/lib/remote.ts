@@ -25,6 +25,8 @@ export type MacStatus = {
   gestures?: boolean;
   /** Whether the Mac's Bluetooth is on; null when macOS will not say, missing on older helpers. */
   bluetooth?: boolean | null;
+  /** Present on helpers that can receive files into Desktop/remote-media. */
+  files?: boolean;
   /** Present on helpers that can wake the screen. */
   wake?: boolean;
   /** Whether the Mac is showing its lock screen; null when macOS will not say, missing on older helpers. */

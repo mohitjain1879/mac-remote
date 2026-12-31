@@ -101,6 +101,17 @@ export async function sendPointer(pairing: Pairing, command: PointerCommand, sig
   await request(pairing, path, "POST", body, signal);
 }
 
+/** Bytes the Mac can still take; the phone asks once so a file that cannot fit is never started. */
+export async function fileSpace(pairing: Pairing): Promise<number> {
+  const free = (await request<{ free?: unknown }>(pairing, "files/space", "GET")).free;
+  return typeof free === "number" && free >= 0 ? free : Infinity;
+}
+
+/** Where one file goes and the headers that carry the pairing code and its name. */
+export function fileUpload(pairing: Pairing, name: string) {
+  return { url: `${pairing.base}/files/upload`, headers: { "X-Pair-Code": pairing.code, "X-File-Name": encodeURIComponent(name) } };
+}
+
 /** Lights the Mac's screen up. */
 export async function wakeMac(pairing: Pairing): Promise<void> {
   await request(pairing, "wake", "POST");

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mac Remote helper: lets the Mac Remote phone app change this Mac's volume and built-in screen
 brightness, switch Bluetooth on and off, press media keys, move and click the cursor, scroll, zoom,
-switch desktops, type from the phone, wake the screen and unlock it after the phone's fingerprint check.
+switch desktops, type from the phone, receive files into Desktop/remote-media, wake the screen and unlock it after the phone's fingerprint check.
 
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
@@ -15,12 +15,15 @@ import math
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from contextlib import nullcontext
+import unicodedata
+import urllib.parse
+from contextlib import nullcontext, suppress as contextlib_suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("MAC_REMOTE_PORT", "8765"))
@@ -1051,11 +1054,112 @@ def test_media():
         time.sleep(1)
 
 
+# ---- files sent from the phone ------------------------------------------
+
+FILES_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "remote-media")
+FILE_CHUNK = 1 << 20
+FILE_IDLE_SECONDS = 30  # a transfer that stalls this long is dropped
+FILE_SPARE_BYTES = 64 << 20  # never fill the disk to the last byte
+FILE_NAME_BYTES = 200
+files_lock = threading.Lock()
+files_swept = set()
+
+
+class NoSpace(Exception):
+    pass
+
+
+def safe_file_name(raw):
+    """The file's own name only: no folders, hidden names or control characters."""
+    name = unicodedata.normalize("NFC", urllib.parse.unquote(raw or ""))
+    name = name.replace("\\", "/").rsplit("/", 1)[-1].replace(":", "-")
+    name = "".join(c for c in name if unicodedata.category(c)[0] != "C").strip().lstrip(".").strip()
+    stem, ext = os.path.splitext(name)
+    if len(ext.encode()) > 32:
+        stem, ext = name, ""
+    while stem and len((stem + ext).encode()) > FILE_NAME_BYTES:
+        stem = stem[:-1]
+    return (stem + ext) if stem else "file" + ext if ext and name else "file"
+
+
+def free_file_name(folder, name):
+    """`name`, or "name 2.ext", "name 3.ext"... so nothing already there is overwritten."""
+    stem, ext = os.path.splitext(name)
+    candidate, number = name, 1
+    while os.path.lexists(os.path.join(folder, candidate)):
+        number += 1
+        candidate = f"{stem} {number}{ext}"
+    return candidate
+
+
+def chunked_body(stream):
+    """Yields the pieces of a `Transfer-Encoding: chunked` body, for a file whose size the phone does not know."""
+    while True:
+        line = stream.readline(64)
+        if not line.endswith(b"\n"):
+            raise ConnectionError("upload ended early")
+        size = int(line.split(b";")[0].strip(), 16)
+        if size == 0:
+            while stream.readline(1024) not in (b"\r\n", b"\n", b""):
+                pass
+            return
+        while size:
+            piece = stream.read(min(FILE_CHUNK, size))
+            if not piece:
+                raise ConnectionError("upload ended early")
+            size -= len(piece)
+            yield piece
+        stream.readline(8)
+
+
+def sized_body(stream, length):
+    while length:
+        piece = stream.read(min(FILE_CHUNK, length))
+        if not piece:
+            raise ConnectionError("upload ended early")
+        length -= len(piece)
+        yield piece
+
+
+def receive_file(pieces, raw_name, length=None, folder=None):
+    """Writes one file into the folder and returns the name it was saved under.
+
+    The bytes go to a hidden part file first and are renamed into place only when complete, so a
+    cancelled or broken transfer never leaves a half file behind.
+    """
+    folder = folder or FILES_DIR
+    os.makedirs(folder, exist_ok=True)
+    with files_lock:
+        if folder not in files_swept:  # part files left by a helper that was stopped mid-transfer
+            files_swept.add(folder)
+            for old in os.listdir(folder):
+                if re.fullmatch(r"\.[0-9a-f]{16}\.part", old):
+                    with contextlib_suppress(OSError):
+                        os.remove(os.path.join(folder, old))
+    if length is not None and shutil.disk_usage(folder).free < length + FILE_SPARE_BYTES:
+        raise NoSpace()
+    part = os.path.join(folder, f".{secrets.token_hex(8)}.part")
+    try:
+        with open(part, "xb") as out:
+            for piece in pieces:
+                out.write(piece)
+        with files_lock:
+            name = free_file_name(folder, safe_file_name(raw_name))
+            os.rename(part, os.path.join(folder, name))
+        return name
+    except BaseException as error:
+        with contextlib_suppress(OSError):
+            os.remove(part)
+        if isinstance(error, OSError) and error.errno == 28:  # ENOSPC
+            raise NoSpace() from error
+        raise
+
+
 def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
             "keys": keys.allowed(), "pointer": True, "drag": True, "keyboard": True, "gestures": True, "bluetooth": bluetooth.read(),
-            "wake": True, "locked": screen_locked(), "unlock": unlock.ready(), "keepAwake": keep_awake.active()}
+            "files": True, "wake": True, "locked": screen_locked(), "unlock": unlock.ready(), "keepAwake": keep_awake.active()}
 
 
 ACTIONS = {
@@ -1124,14 +1228,49 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"nonce": unlock.challenge()})
             except NotSetUp:
                 return self.reply(409, {"ok": False, "error": "not set up"})
+        if self.path == "/files/space":
+            # The home folder's disk, read without touching the Desktop.
+            return self.reply(200, {"free": max(0, shutil.disk_usage(os.path.expanduser("~")).free - FILE_SPARE_BYTES)})
         if self.path != "/status":
             return self.reply(404, {"error": "not found"})
         with lock:
             self.reply(200, status())
 
+    def upload(self):
+        """One file per request, outside the shared lock so the remote stays responsive. Names are never logged."""
+        self.close_connection = True
+        try:
+            self.connection.settimeout(FILE_IDLE_SECONDS)
+            if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
+                length, pieces = None, chunked_body(self.rfile)
+            else:
+                length = int(self.headers["Content-Length"])
+                if length < 0:
+                    raise ValueError("Invalid size")
+                pieces = sized_body(self.rfile, length)
+        except (TypeError, ValueError, OSError):
+            return self.reply(400, {"ok": False, "error": "invalid input"})
+        try:
+            name = receive_file(pieces, self.headers.get("X-File-Name", ""), length)
+        except NoSpace:
+            return self.reply(507, {"ok": False, "error": "no space"})
+        except PermissionError as error:
+            print(f"files: macOS refused the Desktop folder: {error.strerror}", file=sys.stderr, flush=True)
+            return self.reply(403, {"ok": False, "error": "folder refused"})
+        except (ConnectionError, ValueError, TimeoutError):
+            print("files: a transfer stopped before it finished; nothing was kept", flush=True)
+            return
+        except OSError as error:
+            print(f"files: could not save a file: {error.strerror}", file=sys.stderr, flush=True)
+            return self.reply(500, {"ok": False, "error": "save failed"})
+        print(f"files: received 1 file, {os.path.getsize(os.path.join(FILES_DIR, name))} bytes", flush=True)
+        self.reply(200, {"ok": True, "name": name})
+
     def do_POST(self):
         if not self.allowed():
             return
+        if self.path == "/files/upload":
+            return self.upload()
         data = None
         parse = BODIES.get(self.path)
         if parse:

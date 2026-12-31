@@ -554,4 +554,87 @@ class DragTests(unittest.TestCase):
             mouse.app.CGEventSetFlags.assert_called_with(mouse.app.CGEventCreateScrollWheelEvent2.return_value, 0)
 
 
+
+
+class FileTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(); self.addCleanup(self.dir.cleanup)
+        self.folder = os.path.join(self.dir.name, "Desktop", "remote-media")
+        patcher = patch.object(m, "FILES_DIR", self.folder); patcher.start(); self.addCleanup(patcher.stop)
+
+    def files(self):
+        return sorted(os.listdir(self.folder)) if os.path.isdir(self.folder) else []
+
+    def test_names_keep_only_the_files_own_name(self):
+        for raw, want in [("photo.jpg", "photo.jpg"), ("../../etc/passwd", "passwd"), ("..%2F..%2F.ssh%2Fid", "id"),
+                          ("C:\\Users\\a\\b.txt", "b.txt"), (".bashrc", "bashrc"), ("..", "file"), ("", "file"),
+                          ("a\x00b\n.txt", "ab.txt"), ("%E0%A4%AB%E0%A4%BC%E0%A4%BE%E0%A4%87%E0%A4%B2.pdf", "फ़ाइल.pdf"),
+                          ("/", "file"), ("12:30 notes.txt", "12-30 notes.txt")]:
+            self.assertEqual(m.safe_file_name(raw), want, raw)
+        long = m.safe_file_name("x" * 400 + ".mp4")
+        self.assertTrue(long.endswith(".mp4") and len(long.encode()) <= m.FILE_NAME_BYTES)
+
+    def test_saved_inside_folder_and_never_overwrites(self):
+        self.assertEqual(m.receive_file([b"one"], "../a.txt", 3), "a.txt")
+        self.assertEqual(m.receive_file([b"two"], "a.txt", 3), "a 2.txt")
+        self.assertEqual(m.receive_file([b"three"], "a.txt", 5), "a 3.txt")
+        self.assertEqual(self.files(), ["a 2.txt", "a 3.txt", "a.txt"])
+        with open(os.path.join(self.folder, "a.txt"), "rb") as f: self.assertEqual(f.read(), b"one")
+        self.assertEqual(os.listdir(self.dir.name), ["Desktop"])
+
+    def test_broken_transfer_leaves_no_file(self):
+        with self.assertRaises(ConnectionError):
+            m.receive_file(m.sized_body(io.BytesIO(b"half"), 10), "big.mov", 10)
+        self.assertEqual(self.files(), [])
+
+    def test_refuses_a_file_that_does_not_fit(self):
+        with patch.object(m.shutil, "disk_usage", return_value=unittest.mock.Mock(free=m.FILE_SPARE_BYTES + 9)):
+            with self.assertRaises(m.NoSpace): m.receive_file([b"x" * 10], "a.bin", 10)
+            self.assertEqual(m.receive_file([b"x" * 9], "a.bin", 9), "a.bin")
+        self.assertEqual(self.files(), ["a.bin"])
+
+    def test_leftover_part_files_are_cleared_once(self):
+        os.makedirs(self.folder)
+        stale = os.path.join(self.folder, "." + "ab" * 8 + ".part"); open(stale, "w").close()
+        keep = os.path.join(self.folder, ".mine.part"); open(keep, "w").close()
+        m.receive_file([b"x"], "n.txt", 1)
+        self.assertEqual(self.files(), [".mine.part", "n.txt"])
+
+    def test_http_upload_auth_sizes_and_status(self):
+        server = m.ThreadingHTTPServer(("127.0.0.1", 0), m.Handler); server.code = "1234"
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        def send(body, name, code="1234", chunked=False):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+            headers = {"X-Pair-Code": code, "X-File-Name": name}
+            if chunked:
+                conn.request("POST", "/files/upload", body=iter([body[:3], body[3:]]), headers=headers, encode_chunked=True)
+            else:
+                conn.request("POST", "/files/upload", body=body, headers=headers)
+            response = conn.getresponse(); data = json.loads(response.read()); conn.close()
+            return response.status, data
+        try:
+            with patch.object(m, "bad_codes", {}), contextlib.redirect_stdout(io.StringIO()) as log:
+                self.assertEqual(send(b"hello world", "note%20one.txt"), (200, {"ok": True, "name": "note one.txt"}))
+                self.assertEqual(send(b"", "empty.txt"), (200, {"ok": True, "name": "empty.txt"}))
+                self.assertEqual(send(b"chunked body", "c.bin", chunked=True), (200, {"ok": True, "name": "c.bin"}))
+                self.assertEqual(send(b"secret", "x.txt", code="0000")[0], 401)
+                with patch.object(m.shutil, "disk_usage", return_value=unittest.mock.Mock(free=0)):
+                    self.assertEqual(send(b"abc", "full.txt")[0], 507)
+                with patch.object(m, "receive_file", side_effect=PermissionError(1, "Operation not permitted")), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(send(b"abc", "denied.txt")[0], 403)
+            self.assertEqual(self.files(), ["c.bin", "empty.txt", "note one.txt"])
+            with open(os.path.join(self.folder, "c.bin"), "rb") as f: self.assertEqual(f.read(), b"chunked body")
+            self.assertNotIn("note", log.getvalue())
+            self.assertIn("11 bytes", log.getvalue())
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
+
+    def test_status_offers_files(self):
+        with patch.object(m, "read_volume", return_value=(50, False)), patch.object(m, "computer_name", return_value="Mac"), \
+             patch.object(m.brightness, "read", return_value=50), patch.object(m.keys, "allowed", return_value=True), \
+             patch.object(m.bluetooth, "read", return_value=True), patch.object(m, "screen_locked", return_value=False), \
+             patch.object(m.unlock, "ready", return_value=False):
+            self.assertIs(m.status()["files"], True)
+
+
 if __name__ == "__main__": unittest.main()

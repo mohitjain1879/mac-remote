@@ -243,3 +243,29 @@ current sleep-prevention requests, run `pmset -g assertions`.
 
 Install the new helper and updated phone app to use the icon. An older helper shows an update
 message when tapped rather than claiming keep-awake is on.
+
+## Send files from the phone to the Mac
+
+The page-with-arrow icon just left of Settings on the main screen is **Send files**.
+
+1. Tap it. The phone's own file picker opens; pick one file or several, of any kind.
+2. The files are copied one after another into **Desktop/remote-media** on the Mac (the folder is
+   created the first time). The remote shows which file is going ("2 of 5 · 40%") and a **Cancel**
+   button, then says how many arrived. The files stay on the phone.
+3. **First time only:** macOS may ask whether **python3** may access files in your **Desktop**
+   folder. Choose **Allow**, then send the files again. If no question appears and the phone says
+   the Mac refused its Desktop folder, open System Settings → Privacy & Security → Files and
+   Folders, switch **Desktop Folder** on under python3, and restart the helper with
+   `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
+
+Good to know:
+
+- The Mac must be on, awake and on the same Wi-Fi. If it is not, the icon is dimmed; nothing is
+  sent and nothing is queued for later.
+- Nothing is overwritten: a second `photo.jpg` is saved as `photo 2.jpg`.
+- A file appears in the folder only once it has fully arrived. A cancelled or interrupted file is
+  removed from the Mac, and the remaining files are not sent.
+- A file that does not fit on the Mac's disk is refused and the phone says so.
+- Keep the remote open on the phone until the transfer finishes.
+- Only the paired phone can send files, and they can only land in that one folder. The helper's
+  log records how many bytes arrived, never file names.

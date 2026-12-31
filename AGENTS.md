@@ -17,3 +17,5 @@
 - Keep-awake uses one owned `caffeinate -d -i -w <helper-pid>` child, explicit authenticated on/off commands, and Mac-reported state; it starts off on restart. Why: no activity loop or phone heartbeat, no orphan assertions, and no duplicate-toggle ambiguity.
 
 - Held-button drags use single-use Mac-issued tickets, ordered session commands, an expiring lease and an independent end on phone cleanup; never replay starts. Why: dropped or delayed Wi-Fi traffic must not leave or restart a held mouse button.
+
+- Files travel one per request as a raw body to `/files/upload`, written to a hidden part file and renamed into `~/Desktop/remote-media` only when complete; the helper keeps just the base name, never overwrites, and never logs names. The phone picks and uploads with `expo-file-system` (`expo/lib/filePicker.ts`, with a `.web.ts` twin for Quick view) and sends in order with no retry or queue (`expo/lib/fileDrop.ts`). Why: no half files, no writes outside that folder, and no extra native package.
