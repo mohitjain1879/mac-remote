@@ -142,8 +142,8 @@ Good to know:
   change desktop (sends Ctrl with the arrow keys), pinch with two fingers to zoom (sends Cmd + and Cmd -,
   so it works in browsers, Preview and most document apps). The slider underneath sets cursor speed.
 - **Select text:** move the Mac cursor to the start of the text. Hold one finger on the phone’s
-  touchpad for about a third of a second until it says **Slide to select**, then keep that finger down
-  and slide. It says **Dragging** while the left mouse button is held. Lift to finish selection;
+  touchpad for just under half a second until it says **Ready to select** and the phone gives a small tick, then keep that finger down
+  and slide. It says **Selecting** while the left mouse button is held. Lift to finish selection;
   lifting does not send another click. Hold still for about a second and release for a right-click.
   Even a longer hold can become selection when you start sliding: no right-click happens until release.
   Dragging also moves objects in apps that support that, so start over text when you want selection.

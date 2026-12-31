@@ -1,9 +1,12 @@
 import { HOLD_MS, TAP_DISTANCE } from "./pointer";
 
-export const SELECT_HOLD_MS = 350;
-export type TouchMode = "idle" | "pending" | "ready" | "move" | "drag" | "canceled";
+export const SELECT_HOLD_MS = 400;
+export type TouchMode = "idle" | "pending" | "ready" | "armed" | "move" | "drag" | "canceled";
 
-/** A touch chooses cursor movement or selection once; time alone never sends a click. */
+/**
+ * A touch chooses cursor movement or selection once. A right-click needs the hold to be seen
+ * while the finger is still down ("armed"), so a release that is merely reported late stays a tap.
+ */
 export class SelectionTouch {
   mode: TouchMode = "idle";
   private began = 0;
@@ -20,9 +23,13 @@ export class SelectionTouch {
     if (supported && this.mode === "pending" && now - this.began >= SELECT_HOLD_MS) this.mode = "ready";
   }
 
+  arm(now: number) {
+    if ((this.mode === "pending" || this.mode === "ready") && now - this.began >= HOLD_MS) this.mode = "armed";
+  }
+
   update(x: number, y: number, now: number, supported: boolean) {
     if (this.mode === "idle" || this.mode === "canceled") return null;
-    const start = this.mode === "pending" || this.mode === "ready";
+    const start = this.mode === "pending" || this.mode === "ready" || this.mode === "armed";
     if (start && Math.hypot(x, y) < TAP_DISTANCE) return null;
     if (start) this.mode = supported && now - this.began >= SELECT_HOLD_MS ? "drag" : "move";
     const delta = { mode: this.mode, start: start && this.mode === "drag", dx: x - this.x, dy: y - this.y };
@@ -35,7 +42,7 @@ export class SelectionTouch {
     this.mode = "idle";
     if (mode === "drag") return "release";
     if (canceled || mode === "move" || mode === "idle" || mode === "canceled") return null;
-    return now - this.began >= HOLD_MS ? "right" : "tap";
+    return mode === "armed" && now - this.began >= HOLD_MS ? "right" : "tap";
   }
 
   cancel() {

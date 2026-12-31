@@ -9,9 +9,9 @@ import { KeepAwakeButton } from "@/components/KeepAwakeButton";
 import { SpeedSlider } from "@/components/SpeedSlider";
 import { Text } from "@/components/ui/Text";
 import { WakeButton } from "@/components/WakeButton";
-import { tick } from "@/lib/haptics";
+import { impact, tick } from "@/lib/haptics";
 import { getStatus, loadPairing, MacError, type MacFailure, type Pairing, loadSensitivity, saveSensitivity, sendAction, createPointerSender } from "@/lib/mac";
-import { DOUBLE_TAP_MS, PointerQueue, type PointerClick, type PointerSwipe, type PointerZoom, SCROLL_SPEED, SENSITIVITY_DEFAULT, swipeDirection, TAP_DISTANCE, textEdit, TwoFingers, ZoomTracker } from "@/lib/pointer";
+import { DOUBLE_TAP_MS, HOLD_MS, PointerQueue, type PointerClick, type PointerSwipe, type PointerZoom, SCROLL_SPEED, SENSITIVITY_DEFAULT, swipeDirection, TAP_DISTANCE, textEdit, TwoFingers, ZoomTracker } from "@/lib/pointer";
 import { SELECT_HOLD_MS, SelectionTouch, type TouchMode } from "@/lib/selection";
 import { actionForKey } from "@/lib/remote";
 import { symbolProps } from "@/lib/symbols";
@@ -19,6 +19,10 @@ import { space, useThemeColors } from "@/lib/theme";
 import { useVolumeKeys } from "@/lib/volumeKeys";
 
 const MANY_FINGERS_MS = 350;
+const SENT_MS = 1200;
+// Touch timing uses a clock that only moves forward; the wall clock can jump mid-touch.
+const clock = () => performance.now();
+const sentLabels: Partial<Record<PointerClick | PointerZoom | PointerSwipe, string>> = { left: "Click sent", double: "Double-click sent", right: "Right-click sent" };
 
 const failures: Record<MacFailure, string> = {
   unreachable: "Mac not reachable",
@@ -51,6 +55,9 @@ export default function TouchpadScreen() {
   const origin = useRef({ x: 0, y: 0 });
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // What the phone last sent, shown briefly so a wrong click can be told apart from a wrong gesture.
+  const [sent, setSent] = useState<string | null>(null);
+  const sentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastTap = useRef(0);
 
   const [lockState, setLockState] = useState<{ locked?: boolean | null; unlock?: boolean } | null>(null);
@@ -67,7 +74,7 @@ export default function TouchpadScreen() {
   const swiped = useRef(false);
   // When several fingers last did something; a tap or hold right after is part of that, not a click.
   const many = useRef(0);
-  const alone = () => !pinching.current && Date.now() - many.current > MANY_FINGERS_MS;
+  const alone = () => !pinching.current && clock() - many.current > MANY_FINGERS_MS;
   const queue = useRef<PointerQueue | null>(null);
   const cancelTouch = () => {
     clearTimeout(holdTimer.current);
@@ -75,7 +82,7 @@ export default function TouchpadScreen() {
     setTouchMode("idle");
     setTouching(false);
   };
-  const manyFingers = () => { many.current = Date.now(); cancelTouch(); };
+  const manyFingers = () => { many.current = clock(); cancelTouch(); };
   const checkRef = useRef<() => void>(() => {});
   const ready = focused && active && !!pairing;
 
@@ -146,6 +153,7 @@ export default function TouchpadScreen() {
       clearInterval(timer);
       clearTimeout(holdTimer.current);
       clearTimeout(tapTimer.current);
+      clearTimeout(sentTimer.current);
       tapTimer.current = undefined;
       selection.current.cancel();
       setTouchMode("idle");
@@ -164,6 +172,11 @@ export default function TouchpadScreen() {
     if (!enabled) return;
     tick();
     queue.current?.click(kind);
+    const label = sentLabels[kind];
+    if (!label) return;
+    setSent(label);
+    clearTimeout(sentTimer.current);
+    sentTimer.current = setTimeout(() => setSent(null), SENT_MS);
   }
   function changeSpeed(next: number) {
     speedRef.current = next;
@@ -185,7 +198,7 @@ export default function TouchpadScreen() {
     setTyping(!typing);
   }
   function tap() {
-    const now = Date.now();
+    const now = clock();
     if (tapTimer.current && now - lastTap.current <= DOUBLE_TAP_MS) {
       clearTimeout(tapTimer.current);
       tapTimer.current = undefined;
@@ -204,20 +217,28 @@ export default function TouchpadScreen() {
       const finger = e.allTouches[0];
       if (!finger) return;
       origin.current = { x: finger.x, y: finger.y };
-      selection.current.begin(Date.now());
+      selection.current.begin(clock());
       setTouching(true);
       setTouchMode("pending");
       clearTimeout(holdTimer.current);
+      setSent(null);
       holdTimer.current = setTimeout(() => {
-        selection.current.ready(Date.now(), canDrag);
+        selection.current.ready(clock(), canDrag);
         setTouchMode(selection.current.mode);
+        if (selection.current.mode === "ready") tick();
+        // Checked while the finger is still down, so a slow release alone never right-clicks.
+        holdTimer.current = setTimeout(() => {
+          selection.current.arm(clock());
+          setTouchMode(selection.current.mode);
+          if (selection.current.mode === "armed") impact();
+        }, HOLD_MS - SELECT_HOLD_MS);
       }, SELECT_HOLD_MS);
     },
     onTouchesMove: (e) => {
       if (e.numberOfTouches !== 1) { manyFingers(); return; }
       const finger = e.allTouches[0];
       if (!finger || !alone()) return;
-      const result = selection.current.update(finger.x - origin.current.x, finger.y - origin.current.y, Date.now(), canDrag);
+      const result = selection.current.update(finger.x - origin.current.x, finger.y - origin.current.y, clock(), canDrag);
       if (!result) return;
       setTouchMode(selection.current.mode);
       if (result.start) { tick(); queue.current?.startDrag(); }
@@ -226,7 +247,7 @@ export default function TouchpadScreen() {
     },
     onTouchesUp: () => {
       clearTimeout(holdTimer.current);
-      const action = selection.current.end(Date.now(), !alone());
+      const action = selection.current.end(clock(), !alone());
       if (action === "release") queue.current?.endDrag();
       else if (action === "right") click("right");
       else if (action === "tap") tap();
@@ -332,7 +353,7 @@ export default function TouchpadScreen() {
       <GestureDetector gesture={gesture}>
         <View testID="touch-surface" accessible accessibilityLabel="Mac touchpad" accessibilityHint="Slide to move. Tap to click. Double tap to double click. Hold then drag to select text. Hold still and release to right click. Slide two fingers to scroll. Pinch to zoom. Swipe three fingers up, left or right." className={touching ? "flex-1 items-center justify-center rounded-card bg-secondary" : "flex-1 items-center justify-center rounded-card bg-card"}>
           <SymbolView {...symbolProps("cursorarrow", { android: "arrow_selector_tool" })} size={40} tintColor={colors.mutedForeground} />
-          <Text className="mt-item text-[17px] text-muted-foreground">{touchMode === "drag" ? "Dragging" : touchMode === "ready" ? "Slide to select" : "Slide to move"}</Text>
+          <Text className="mt-item text-[17px] text-muted-foreground">{touchMode === "drag" ? "Selecting" : touchMode === "armed" ? "Release to right-click" : touchMode === "ready" ? "Ready to select" : sent ?? "Slide to move"}</Text>
         </View>
       </GestureDetector>
       {typing ? null : (

@@ -32,8 +32,8 @@ Your existing code and start-at-login setup stay the same.
   apps. These press Ctrl with the arrow keys, so they need the Mission Control shortcuts under System Settings >
   Keyboard > Keyboard Shortcuts > Mission Control to be switched on, which they are unless you changed them.
 - **Select text:** move the Mac cursor to the start of the text. Hold one finger on the phone’s
-  touchpad for about a third of a second until it says **Slide to select**, then keep that finger down
-  and slide. It says **Dragging** while the left mouse button is held. Lift to finish selection;
+  touchpad for just under half a second until it says **Ready to select** and the phone gives a small tick, then keep that finger down
+  and slide. It says **Selecting** while the left mouse button is held. Lift to finish selection;
   lifting does not send another click. Hold still for about a second and release for a right-click.
   Even a longer hold can become selection when you start sliding: no right-click happens until release.
   Dragging also moves objects in apps that support that, so start over text when you want selection.

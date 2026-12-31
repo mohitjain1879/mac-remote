@@ -29,3 +29,6 @@
 
 - [x] Tap opening the right-click menu: right-click hold raised to 0.8s, Mac clicks ignore leftover Ctrl/Cmd; helper v15 saved in Files.
 - [ ] Confirm on the real phone and Mac that a tap left-clicks and hold-then-drag selects — waits on installing helper v15 and the updated phone app.
+
+- [x] Tap, hold and select made dependable: 0.4s "Ready to select" with a vibration, right-click only when the hold was seen while the finger was down, and the touchpad shows which click it sent (phone app only; helper v15 unchanged).
+- [ ] Confirm on the real phone that a tap shows "Click sent" — if it does and the Mac still opens a menu, the cause is on the Mac.
