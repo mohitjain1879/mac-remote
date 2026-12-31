@@ -86,7 +86,7 @@ What can happen now, in order:
    The helper is running.
    Bluetooth: allowed. The Bluetooth icon in the app can switch it.
 
-   On the phone, tap Continue on Find your Mac, select this Mac, and enter the code.
+   On the phone, tap Find my Mac, select this Mac, and enter the code.
    If it is not listed, tap Can't find your device? and enter the address and code below:
      Address:  192.168.1.20
      Code:     4821
@@ -155,7 +155,7 @@ Good to know:
    If Play Protect asks, choose **Install anyway**.
 3. Make sure the phone and Mac are on the same Wi-Fi, or connect the Mac to the phone's hotspot.
    Internet access is not required; the two devices must be able to reach each other locally.
-4. Open **Mac Remote**, tap **Continue** on **Find your Mac**, then select your Mac from the list.
+4. Open **Mac Remote**, tap **Find my Mac**, then select your Mac from the list.
    If Android asks for local network access, choose **Allow**. Android versions that do not require
    a permission will start discovery without a popup; no Bluetooth or location permission is needed.
 5. Enter the 4-digit **Code** that Terminal printed and tap **Connect**. Discovery fills the address

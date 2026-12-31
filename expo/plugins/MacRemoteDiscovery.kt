@@ -24,6 +24,7 @@ class MacRemoteDiscovery(private val context: ReactApplicationContext) : ReactCo
   private var listener: NsdManager.DiscoveryListener? = null
   private val pending = ArrayDeque<NsdServiceInfo>()
   private val present = mutableSetOf<String>()
+  private val attempts = mutableMapOf<String, Int>()
   private var resolving = false
   private var generation = 0
   private var resolveTimer: Runnable? = null
@@ -32,7 +33,8 @@ class MacRemoteDiscovery(private val context: ReactApplicationContext) : ReactCo
   @ReactMethod fun needsPermission(promise: Promise) {
     promise.resolve(Build.VERSION.SDK_INT >= 37 && context.applicationInfo.targetSdkVersion >= 37)
   }
-  private fun key(info: NsdServiceInfo) = info.serviceName + "|" + info.serviceType
+  // Android reports the type as "_x._tcp.", "._x._tcp" or "_x._tcp" depending on its version, so the name alone is the key.
+  private fun key(info: NsdServiceInfo) = info.serviceName
   private fun event(token: String, kind: String, fill: (WritableMap) -> Unit = {}) {
     if (scan != token) return
     val value = Arguments.createMap().apply { putString("scan", token); putString("kind", kind); fill(this) }
@@ -49,7 +51,7 @@ class MacRemoteDiscovery(private val context: ReactApplicationContext) : ReactCo
       } }
       override fun onStopDiscoveryFailed(type: String, error: Int) {}
       override fun onServiceFound(info: NsdServiceInfo) { main.post {
-        if (scan != token || !info.serviceType.trimEnd('.').equals("_macremote._tcp", true)) return@post
+        if (scan != token) return@post
         if (present.add(key(info)) && pending.size < 64) { pending.add(info); resolveNext(token) }
       } }
       override fun onServiceLost(info: NsdServiceInfo) { main.post {
@@ -59,7 +61,7 @@ class MacRemoteDiscovery(private val context: ReactApplicationContext) : ReactCo
       } }
     }
     listener = current
-    try { nsd.discoverServices("_macremote._tcp.", NsdManager.PROTOCOL_DNS_SD, current); promise.resolve(null) }
+    try { nsd.discoverServices("_macremote._tcp", NsdManager.PROTOCOL_DNS_SD, current); promise.resolve(null) }
     catch (error: SecurityException) { stopCurrent(); promise.reject("denied", "Local network access is not allowed", error) }
     catch (error: Exception) { stopCurrent(); promise.reject("failed", "Could not start discovery", error) }
   } }
@@ -69,46 +71,53 @@ class MacRemoteDiscovery(private val context: ReactApplicationContext) : ReactCo
     resolving = true
     val revision = generation
     var finished = false
-    fun finish() {
+    val id = key(info)
+    // One unanswered or busy resolve is tried again a little later; it never ends the scan.
+    fun again() {
+      val tries = (attempts[id] ?: 0) + 1
+      attempts[id] = tries
+      if (tries >= 3) return
+      main.postDelayed({
+        if (scan == token && generation == revision && present.contains(id)) { pending.add(info); resolveNext(token) }
+      }, 700)
+    }
+    fun finish(retry: Boolean) {
       if (finished) return
       finished = true
       if (scan != token || generation != revision) return
       resolveTimer?.let { main.removeCallbacks(it) }; resolveTimer = null
+      if (retry) again()
       resolving = false; resolveNext(token)
     }
-    // Legacy Android allows one resolve at a time. An unanswered resolve ends this scan
-    // instead of starting overlapping resolves; manual entry and Retry remain available.
-    val timeout = Runnable {
-      if (!finished && scan == token && generation == revision) {
-        finished = true
-        event(token, "error") { it.putString("reason", "failed") }
-        stopCurrent()
-      }
-    }
+    val timeout = Runnable { finish(true) }
     resolveTimer = timeout; main.postDelayed(timeout, 4000)
     try { nsd.resolveService(info, object : NsdManager.ResolveListener {
-      override fun onResolveFailed(service: NsdServiceInfo, error: Int) { main.post { finish() } }
+      override fun onResolveFailed(service: NsdServiceInfo, error: Int) { main.post { finish(true) } }
       override fun onServiceResolved(service: NsdServiceInfo) { main.post {
-        if (!finished && scan == token && generation == revision && present.contains(key(info))) {
-          val host = service.host
-          if (host is Inet4Address && service.port in 1..65535) {
+        var sent = false
+        if (!finished && scan == token && generation == revision && present.contains(id)) {
+          // A Mac announces IPv4 and IPv6; newer Android lists every address, so pick the IPv4 one.
+          val hosts = if (Build.VERSION.SDK_INT >= 34) service.hostAddresses else listOfNotNull(service.host)
+          val host = hosts.firstOrNull { it is Inet4Address }
+          if (host != null && service.port in 1..65535) {
             val device = Arguments.createMap().apply {
-              putString("id", key(info)); putString("name", service.serviceName)
+              putString("id", id); putString("name", info.serviceName)
               putString("host", host.hostAddress); putInt("port", service.port)
             }
             event(token, "found") { it.putMap("device", device) }
+            sent = true
           }
         }
-        finish()
+        finish(!sent)
       } }
-    }) } catch (error: Exception) { finish() }
+    }) } catch (error: Exception) { finish(true) }
   }
   @ReactMethod fun stop(token: String) { main.post { if (scan == token) stopCurrent() } }
   private fun stopCurrent() {
     scan = null; generation++
     resolveTimer?.let { main.removeCallbacks(it) }; resolveTimer = null
     listener?.let { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) {} }
-    listener = null; pending.clear(); present.clear(); resolving = false
+    listener = null; pending.clear(); present.clear(); attempts.clear(); resolving = false
   }
   override fun onHostPause() { main.post { stopCurrent() } }
   override fun onHostResume() {}

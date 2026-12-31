@@ -101,6 +101,8 @@ class Discovery:
         if error:
             print(f"discovery: registration failed ({error}); manual connection still works", flush=True)
             self.stopped.set()
+        else:
+            print("discovery: announcing this Mac to nearby phones", flush=True)
 
     def start(self, name, port):
         try:

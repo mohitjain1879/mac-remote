@@ -108,7 +108,7 @@ if [ -d "$APP" ]; then
 fi
 
 echo
-echo "On the phone, tap Continue on Find your Mac, select this Mac, and enter the code."
+echo "On the phone, tap Find my Mac, select this Mac, and enter the code."
 echo "If it is not listed, tap Can't find your device? and enter the address and code below:"
 echo "  Address:  ${IP:-(not on Wi-Fi: connect, then run this again)}"
 [ -n "$NAME" ] && echo "            (if that ever stops working, try $NAME.local)"

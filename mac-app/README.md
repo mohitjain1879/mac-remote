@@ -12,8 +12,8 @@ This small helper runs quietly on your Mac and carries out what the Mac Remote a
    ```
 
    If macOS asks to install "Command Line Tools", click Install, wait, then run the line again.
-3. Terminal prints an **Address** and a 4-digit **Code**. In the updated phone app, tap **Continue**
-   on **Find your Mac**, select this Mac, enter its **Code**, and tap **Connect**. Allow local network
+3. Terminal prints an **Address** and a 4-digit **Code**. In the updated phone app, tap **Find my Mac**,
+   select this Mac, enter its **Code**, and tap **Connect**. Allow local network
    access if Android asks. No popup is expected on Android versions that do not require permission.
    **Can't find your device?** is always at the bottom and opens manual **Address** and **Code** entry.
 
@@ -39,6 +39,8 @@ If macOS asks for incoming connections or local-network access for the helper, c
 If access was denied, enable the helper in the corresponding Firewall or Privacy & Security setting,
 then restart it with `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"` and try again.
 Bonjour failures are logged as `discovery:` in `~/.mac-remote/helper.log`; they do not stop manual control.
+A working announcement logs `discovery: announcing this Mac to nearby phones`. To see what the Mac
+announces, run `dns-sd -B _macremote._tcp` in Terminal (Ctrl+C stops it); your Mac's name should appear.
 
 ## Touchpad and full screen
 

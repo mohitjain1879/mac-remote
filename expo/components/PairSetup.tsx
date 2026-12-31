@@ -74,7 +74,7 @@ export function PairSetup({ current, onPaired, onCancel }: { current: Pairing | 
     renderItem={({ item: device }) => <Pressable accessibilityRole="button" accessibilityLabel={`Connect to ${device.name} at ${device.host}`} onPress={() => { cancelScan(); setSelected(device); setMode("selected"); }} className="min-h-[64px] justify-center gap-stack rounded-control bg-card px-inset py-item active:bg-secondary"><Text className="text-[17px] font-semibold text-foreground">{device.name}</Text>{devices.filter((d) => d.name === device.name).length > 1 ? <Text className="text-[15px] text-muted-foreground">{device.host}</Text> : null}</Pressable>}
     ListFooterComponentStyle={{ flexGrow: 1, justifyContent: "flex-end" }}
     ListFooterComponent={<View className="gap-stack pt-group">
-      {state !== "scanning" && state !== "unavailable" ? action(state === "intro" ? "Continue" : "Try again", scan, true) : null}
+      {state !== "scanning" && state !== "unavailable" ? action(state === "intro" ? "Find my Mac" : "Try again", scan, true) : null}
       {(state === "done" && !devices.length) || state === "failed" || state === "denied" || state === "unavailable" ? action("Enter address manually", manual, state === "unavailable") : null}
       {action("Can't find your device?", manual)}
       {current ? action("Edit saved address", manual) : null}
