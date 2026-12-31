@@ -565,6 +565,15 @@ class FileTests(unittest.TestCase):
     def files(self):
         return sorted(os.listdir(self.folder)) if os.path.isdir(self.folder) else []
 
+    def test_a_name_without_an_extension_gets_one_from_the_files_first_bytes(self):
+        jpeg, heic = b"\xff\xd8\xff\xe1 Exif", b"\x00\x00\x00\x18ftypheic...."
+        for raw, body, want in [("image-35204", jpeg, "image-35204.jpg"), ("image-1", b"\x89PNG\r\n\x1a\n..", "image-1.png"),
+                                ("clip", b"\x00\x00\x00\x18ftypisom....", "clip.mp4"), ("pic", heic, "pic.heic"),
+                                ("pic", b"RIFF....WEBPVP8 ", "pic.webp"), ("notes", b"just some text", "notes"),
+                                ("photo.jpeg", jpeg, "photo.jpeg"), ("odd.bin", jpeg, "odd.bin"), ("tiny", b"", "tiny")]:
+            self.assertEqual(m.receive_file(iter([body[:3], body[3:]]), raw), want)
+        self.assertEqual(m.receive_file(iter([jpeg]), "image-35204"), "image-35204 2.jpg")
+
     def test_names_keep_only_the_files_own_name(self):
         for raw, want in [("photo.jpg", "photo.jpg"), ("../../etc/passwd", "passwd"), ("..%2F..%2F.ssh%2Fid", "id"),
                           ("C:\\Users\\a\\b.txt", "b.txt"), (".bashrc", "bashrc"), ("..", "file"), ("", "file"),

@@ -163,5 +163,8 @@ says the Mac refused its Desktop folder, switch **Desktop Folder** on for python
 Settings → Privacy & Security → Files and Folders, then restart the helper with
 `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
 
+A file that arrives without an ending in its name (Android's photo picker sends `image-35204`) gets
+the ending its contents call for, such as `.jpg`, `.png`, `.heic`, `.mp4` or `.pdf`, so it opens normally.
+
 Existing files are never overwritten (`name 2.ext`), half-sent files are removed, and the log
 records sizes only, never file names. Removing the helper leaves the folder and its files alone.

@@ -1121,6 +1121,29 @@ def sized_body(stream, length):
         yield piece
 
 
+FILE_KINDS = [(b"\xff\xd8\xff", ".jpg"), (b"\x89PNG\r\n\x1a\n", ".png"), (b"GIF8", ".gif"), (b"%PDF-", ".pdf"),
+              (b"PK\x03\x04", ".zip"), (b"ID3", ".mp3"), (b"OggS", ".ogg"), (b"fLaC", ".flac"), (b"\x1aE\xdf\xa3", ".mkv")]
+RIFF_KINDS = {b"WEBP": ".webp", b"WAVE": ".wav", b"AVI ": ".avi"}
+BOX_KINDS = {b"heic": ".heic", b"heix": ".heic", b"mif1": ".heic", b"avif": ".avif", b"qt  ": ".mov", b"M4A ": ".m4a",
+             b"3gp4": ".3gp", b"3gp5": ".3gp"}
+
+
+def file_kind(head):
+    """The extension the first bytes of a file point to, or "" when they are not one of the common kinds.
+
+    Android's photo picker hands over names such as "image-35204" with no extension, which the Mac
+    then cannot open.
+    """
+    for start, ext in FILE_KINDS:
+        if head.startswith(start):
+            return ext
+    if head[:4] == b"RIFF":
+        return RIFF_KINDS.get(head[8:12], "")
+    if head[4:8] == b"ftyp":
+        return BOX_KINDS.get(head[8:12], ".mp4")
+    return ""
+
+
 def receive_file(pieces, raw_name, length=None, folder=None):
     """Writes one file into the folder and returns the name it was saved under.
 
@@ -1140,11 +1163,17 @@ def receive_file(pieces, raw_name, length=None, folder=None):
         raise NoSpace()
     part = os.path.join(folder, f".{secrets.token_hex(8)}.part")
     try:
+        head = b""
         with open(part, "xb") as out:
             for piece in pieces:
+                if len(head) < 12:
+                    head += piece[:12 - len(head)]
                 out.write(piece)
+        name = safe_file_name(raw_name)
+        if not os.path.splitext(name)[1]:
+            name += file_kind(head)
         with files_lock:
-            name = free_file_name(folder, safe_file_name(raw_name))
+            name = free_file_name(folder, name)
             os.rename(part, os.path.join(folder, name))
         return name
     except BaseException as error:
