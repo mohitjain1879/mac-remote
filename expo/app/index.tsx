@@ -124,7 +124,7 @@ export default function RemoteScreen() {
     run(pairing);
   }
 
-  const drop = useFileDrop(pairing);
+  const drop = useFileDrop(pairing, loaded && focused);
   const showForm = loaded && (!pairing || editing);
   const problem = link !== "ok" && link !== "connecting";
   const volume = status?.volume ?? null;

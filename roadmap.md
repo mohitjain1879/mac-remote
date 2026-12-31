@@ -35,3 +35,6 @@
 
 - [x] Send files: icon left of Settings, any files, several at once, into the Mac's Desktop/remote-media; helper v17 saved in Files (adds the missing file ending to photos named without one).
 - [ ] Send files on the real phone and Mac — waits on installing helper v17 and the updated phone app (files should now keep the phone's names). Unverified on the real Mac: that photos now open, and whether macOS asks for Desktop access for the background helper.
+
+- [x] Mac Remote in the phone's Share list: any file, one or several, sent to Desktop/remote-media as soon as the app opens (phone app only; helper v17 unchanged).
+- [ ] Sharing on the real phone — waits on installing the updated phone app. Unverified: that the Android build accepts the new share code, and that files from every app can be read.

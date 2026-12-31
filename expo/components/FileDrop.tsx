@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { describeOutcome, describeProgress, DropError, sendFiles } from "@/lib/fileDrop";
-import { pickFiles } from "@/lib/filePicker";
+import { pickFiles, sharedFile, type PickedFile } from "@/lib/filePicker";
 import { fileSpace, fileUpload, MacError, type Pairing } from "@/lib/mac";
+import { subscribeShares, takeShare } from "@/lib/sharedFiles";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
 
@@ -13,42 +14,51 @@ import { useToast } from "./ui/Toast";
 
 export type DropProgress = { name: string; index: number; total: number; fraction: number };
 
-/** Picks files and copies them to the Mac one at a time; nothing is kept for later if the Mac is away. */
-export function useFileDrop(pairing: Pairing | null) {
+/**
+ * Copies files to the Mac one at a time; nothing is kept for later if the Mac is away.
+ * The files come from the phone's picker (`start`) or from another app's Share list, which
+ * are sent as soon as `ready` says this screen is showing and knows whether a Mac is paired.
+ */
+export function useFileDrop(pairing: Pairing | null, ready = true) {
   const toast = useToast();
   const [progress, setProgress] = useState<DropProgress | null>(null);
   const [picking, setPicking] = useState(false);
+  const [shares, setShares] = useState(0);
   const running = useRef<AbortController | null>(null);
   const busy = useRef(false);
 
   useEffect(() => () => running.current?.abort(), []);
+  useEffect(() => subscribeShares(() => setShares((n) => n + 1)), []);
 
-  async function start() {
-    if (!pairing || busy.current) return;
+  async function send(mac: Pairing, files: PickedFile[]) {
+    const controller = new AbortController();
+    running.current = controller;
+    setProgress({ name: files[0]!.name, index: 0, total: files.length, fraction: 0 });
+    const outcome = await sendFiles(files, {
+      signal: controller.signal,
+      free: () => fileSpace(mac).catch((error) => {
+        // An older helper has no space check; the upload itself then says so.
+        if (error instanceof MacError && error.kind === "unsupported") throw new DropError("unsupported");
+        throw new DropError(error instanceof MacError && (error.kind === "badcode" || error.kind === "locked") ? "badcode" : "unreachable");
+      }),
+      upload: (file, onProgress, signal) => {
+        const { url, headers } = fileUpload(mac, file.name);
+        return file.upload(url, headers, onProgress, signal);
+      },
+      onProgress: (index, fraction) => setProgress({ name: files[index]!.name, index, total: files.length, fraction }),
+    });
+    toast.show({ message: describeOutcome(outcome), duration: outcome.failed.length ? 6000 : 3000 });
+  }
+
+  async function run(mac: Pairing, files: () => Promise<PickedFile[]>, failed: string) {
+    if (busy.current) return;
     busy.current = true;
     setPicking(true);
     try {
-      const files = await pickFiles();
-      if (!files.length) return;
-      const controller = new AbortController();
-      running.current = controller;
-      setProgress({ name: files[0]!.name, index: 0, total: files.length, fraction: 0 });
-      const outcome = await sendFiles(files, {
-        signal: controller.signal,
-        free: () => fileSpace(pairing).catch((error) => {
-          // An older helper has no space check; the upload itself then says so.
-          if (error instanceof MacError && error.kind === "unsupported") throw new DropError("unsupported");
-          throw new DropError(error instanceof MacError && (error.kind === "badcode" || error.kind === "locked") ? "badcode" : "unreachable");
-        }),
-        upload: (file, onProgress, signal) => {
-          const { url, headers } = fileUpload(pairing, file.name);
-          return file.upload(url, headers, onProgress, signal);
-        },
-        onProgress: (index, fraction) => setProgress({ name: files[index]!.name, index, total: files.length, fraction }),
-      });
-      toast.show({ message: describeOutcome(outcome), duration: outcome.failed.length ? 6000 : 3000 });
+      const list = await files();
+      if (list.length) await send(mac, list);
     } catch {
-      toast.show({ message: "Could not open the file picker", duration: 4000 });
+      toast.show({ message: failed, duration: 4000 });
     } finally {
       running.current = null;
       busy.current = false;
@@ -56,6 +66,21 @@ export function useFileDrop(pairing: Pairing | null) {
       setProgress(null);
     }
   }
+
+  function start() {
+    if (pairing) void run(pairing, pickFiles, "Could not open the file picker");
+  }
+
+  // `shares` and `picking` are here so a share that arrives mid-transfer goes out right after it.
+  useEffect(() => {
+    if (!ready || picking || busy.current) return;
+    const share = takeShare();
+    if (!share) return;
+    if (!share.files.length) toast.show({ message: "Nothing to send. Only files can be shared to the Mac", duration: 4000 });
+    else if (!pairing) toast.show({ message: "Not sent. Connect to your Mac first, then share again", duration: 6000 });
+    else void run(pairing, async () => share.files.map(sharedFile), "Could not read the shared files");
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, pairing, picking, shares]);
 
   return { start, cancel: () => running.current?.abort(), progress, busy: picking };
 }

@@ -258,6 +258,12 @@ The page-with-arrow icon just left of Settings on the main screen is **Send file
    Folders, switch **Desktop Folder** on under python3, and restart the helper with
    `launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"`.
 
+**From another app (Share):** in Gallery, Files, WhatsApp or any other app, select one file or
+several, tap **Share** and choose **Mac Remote** from the list. Mac Remote opens and sends them
+right away, with the same progress and **Cancel**. If the phone is not connected to a Mac yet, it
+says so and nothing is sent; connect, then share again. Sharing plain text or a link (no file)
+sends nothing. This needs the phone app installed again after this feature was added.
+
 Good to know:
 
 - The Mac must be on, awake and on the same Wi-Fi. If it is not, the icon is dimmed; nothing is

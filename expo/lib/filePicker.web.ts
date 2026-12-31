@@ -1,4 +1,5 @@
 import type { DropFile } from "./fileDrop";
+import type { SharedFile } from "./sharedFiles";
 
 export type PickedFile = DropFile & {
   upload: (url: string, headers: Record<string, string>, onProgress: (fraction: number) => void, signal: AbortSignal) => Promise<number>;
@@ -30,4 +31,9 @@ export function pickFiles(): Promise<PickedFile[]> {
     document.body.appendChild(input);
     input.click();
   });
+}
+
+/** Quick view has no Share list, so nothing reaches this; it only keeps the same shape as the phone. */
+export function sharedFile(shared: SharedFile): PickedFile {
+  return { name: shared.name, size: shared.size, upload: () => Promise.reject(new Error("sharing needs the phone app")) };
 }

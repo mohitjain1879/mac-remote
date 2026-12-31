@@ -31,6 +31,7 @@
       "./plugins/lovable-android-min-sdk",
       "./plugins/allow-local-network",
       "./plugins/phone-volume-keys",
+      "./plugins/receive-shared-files",
       "expo-router",
       "expo-asset",
       "expo-status-bar",
@@ -40,7 +41,31 @@
       "expo-secure-store"
     ],
     "android": {
-      "package": "app.macremote.hbsvt9"
+      "package": "app.macremote.hbsvt9",
+      "intentFilters": [
+        {
+          "action": "SEND",
+          "category": [
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "mimeType": "*/*"
+            }
+          ]
+        },
+        {
+          "action": "SEND_MULTIPLE",
+          "category": [
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "mimeType": "*/*"
+            }
+          ]
+        }
+      ]
     }
   }
 }
