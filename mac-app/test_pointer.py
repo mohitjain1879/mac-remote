@@ -350,4 +350,81 @@ class UnlockTests(unittest.TestCase):
         finally:
             server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
 
+class KeepAwakeTests(unittest.TestCase):
+    def setUp(self):
+        self.controller = m.KeepAwake()
+        self.process = unittest.mock.MagicMock()
+        self.process.poll.return_value = None
+        self.process.wait.side_effect = m.subprocess.TimeoutExpired("caffeinate", 0.2)
+
+    def test_enable_is_one_quiet_process_and_one_wake_even_with_repeat_commands(self):
+        with patch.object(m.subprocess, "Popen", return_value=self.process) as start, patch.object(m, "wake") as wake:
+            self.assertFalse(self.controller.active())
+            self.assertTrue(self.controller.set(True))
+            self.assertTrue(self.controller.set(True))
+            start.assert_called_once_with(["/usr/bin/caffeinate", "-d", "-i", "-w", str(os.getpid())],
+                                          stdout=m.subprocess.DEVNULL, stderr=m.subprocess.DEVNULL)
+            wake.assert_called_once()
+            self.assertTrue(self.controller.active())
+
+    def test_disable_only_stops_owned_process_and_is_repeatable(self):
+        self.controller.process = self.process
+        self.process.wait.side_effect = None
+        with patch.object(m.subprocess, "Popen") as start:
+            self.assertFalse(self.controller.set(False))
+            self.assertFalse(self.controller.set(False))
+            self.process.terminate.assert_called_once()
+            start.assert_not_called()
+            self.assertFalse(self.controller.active())
+
+    def test_failed_start_is_not_reported_as_active(self):
+        self.process.wait.side_effect = None
+        self.process.poll.return_value = 1
+        with patch.object(m.subprocess, "Popen", return_value=self.process), patch.object(m, "wake") as wake:
+            with self.assertRaises(RuntimeError): self.controller.set(True)
+            wake.assert_not_called()
+            self.assertFalse(self.controller.active())
+        with patch.object(m.subprocess, "Popen", side_effect=OSError("missing")):
+            with self.assertRaises(OSError): self.controller.set(True)
+            self.assertFalse(self.controller.active())
+
+    def test_dead_child_is_off_and_can_be_started_again(self):
+        dead = unittest.mock.MagicMock(); dead.poll.return_value = 1
+        self.controller.process = dead
+        self.assertFalse(self.controller.active())
+        with patch.object(m.subprocess, "Popen", return_value=self.process), patch.object(m, "wake"):
+            self.assertTrue(self.controller.set(True))
+
+    def test_cleanup_releases_assertion_and_server_exit_runs_cleanup(self):
+        self.controller.process = self.process
+        self.process.wait.side_effect = None
+        self.controller.close(); self.controller.close()
+        self.process.terminate.assert_called_once()
+        with patch.object(m, "ThreadingHTTPServer") as make, patch.object(m, "pairing_code", return_value="1234"), patch.object(m.keep_awake, "close") as close:
+            make.return_value.serve_forever.side_effect = KeyboardInterrupt
+            with self.assertRaises(KeyboardInterrupt): m.main()
+            close.assert_called_once(); make.return_value.server_close.assert_called_once()
+
+    def test_http_explicit_commands_need_pairing_and_failures_are_errors(self):
+        server = m.ThreadingHTTPServer(("127.0.0.1", 0), m.Handler); server.code = "1234"
+        thread = threading.Thread(target=server.serve_forever); thread.start()
+        def request(path, code="1234"):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+            conn.request("POST", path, headers={"X-Pair-Code": code})
+            response = conn.getresponse(); result = (response.status, json.loads(response.read())); conn.close(); return result
+        try:
+            with patch.object(m, "keep_awake", self.controller), patch.object(m.subprocess, "Popen", return_value=self.process) as start, patch.object(m, "wake"):
+                self.assertEqual(request("/keep-awake/on", "0000")[0], 401); start.assert_not_called()
+                self.assertEqual(request("/keep-awake/on"), (200, {"keepAwake": True}))
+                self.assertEqual(request("/keep-awake/on"), (200, {"keepAwake": True})); start.assert_called_once()
+                self.process.wait.side_effect = None
+                self.assertEqual(request("/keep-awake/off"), (200, {"keepAwake": False}))
+                self.assertEqual(request("/keep-awake/off", "0000")[0], 401)
+                self.assertEqual(request("/keep-awake/off"), (200, {"keepAwake": False}))
+                with patch.object(m.subprocess, "Popen", side_effect=OSError("missing")):
+                    self.assertEqual(request("/keep-awake/on")[0], 500)
+        finally:
+            server.shutdown(); server.server_close(); thread.join(); m.bad_codes.clear()
+
+
 if __name__ == "__main__": unittest.main()

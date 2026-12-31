@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { actionForKey, litSegments, normalizeAddress, normalizeCode, predict, type MacStatus } from "./remote";
+import { keepAwakeAction, actionForKey, litSegments, normalizeAddress, normalizeCode, predict, type MacStatus } from "./remote";
 
 const base: MacStatus = { name: "Mac", volume: 50, muted: false, brightness: 50 };
 
@@ -78,5 +78,17 @@ describe("bluetooth toggle", () => {
   test("an unknown state stays unknown", () => {
     expect(predict({ ...base, bluetooth: null }, "bluetooth/toggle").bluetooth).toBeNull();
     expect(predict(base, "bluetooth/toggle").bluetooth).toBeUndefined();
+  });
+});
+
+describe("keep-awake intent", () => {
+  test("one tap explicitly enables an off Mac", () => {
+    expect(keepAwakeAction(false)).toBe("keep-awake/on");
+  });
+  test("one tap explicitly disables an on Mac", () => {
+    expect(keepAwakeAction(true)).toBe("keep-awake/off");
+  });
+  test("older helpers cannot pretend to enable keep-awake", () => {
+    expect(keepAwakeAction(undefined)).toBeNull();
   });
 });

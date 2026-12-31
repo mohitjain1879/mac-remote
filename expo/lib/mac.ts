@@ -124,3 +124,8 @@ export async function loadSensitivity(): Promise<number> {
 export function saveSensitivity(value: number) {
   AsyncStorage.setItem(SPEED_KEY, String(clampSensitivity(value))).catch(() => {});
 }
+
+/** One command per tap; the Mac maintains its assertion without a heartbeat. */
+export function setKeepAwake(pairing: Pairing, action: "keep-awake/on" | "keep-awake/off") {
+  return request<{ keepAwake: boolean }>(pairing, action, "POST");
+}

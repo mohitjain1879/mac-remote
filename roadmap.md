@@ -18,3 +18,7 @@
 - [ ] APK on GitHub — waits on the user downloading it with Install and adding it to the repo's Releases.
 - [x] Wake icon and fingerprint unlock (password in the Mac's Keychain, phone key behind its fingerprint); helper v12 saved in Files.
 - [ ] Wake and fingerprint unlock on the real phone and Mac — waits on the user installing helper v12 and the new phone app, then running `install.sh --unlock`. Unverified: that macOS accepts typed keys on the lock screen, and that the Mac stays reachable while locked.
+
+- [x] Keep-awake controller, explicit commands, and shared green switch with compact headers.
+- [x] Verify keep-awake tests and Quick view, update both guides, and package helper v13.
+- [ ] Real Mac keep-awake/display and battery check — waits on installing helper v13 and the updated phone app.

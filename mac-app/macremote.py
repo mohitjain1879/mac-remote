@@ -6,6 +6,7 @@ switch desktops, type from the phone, wake the screen and unlock it after the ph
 Runs a small server on your Wi-Fi (port 8765). Every request must carry the 4-digit pairing code.
 Uses only what ships with macOS; nothing else to install.
 """
+import atexit
 import ctypes
 import getpass
 import hmac
@@ -630,6 +631,66 @@ class Bluetooth:
 bluetooth = Bluetooth()
 
 
+# ---- keep awake ---------------------------------------------------------
+
+class KeepAwake:
+    """One event-driven sleep assertion, independent of phone traffic; off on restart."""
+    def __init__(self):
+        self.process = None
+        self.lock = threading.Lock()
+
+    def active(self):
+        with self.lock:
+            return self.process is not None and self.process.poll() is None
+
+    def set(self, enabled):
+        with self.lock:
+            if not enabled:
+                self._stop()
+                return False
+            if self.process is not None and self.process.poll() is None:
+                return True
+            self.process = subprocess.Popen(
+                ["/usr/bin/caffeinate", "-d", "-i", "-w", str(os.getpid())],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                # Catch immediate assertion/startup failures before reporting success.
+                try:
+                    self.process.wait(timeout=0.2)
+                except subprocess.TimeoutExpired:
+                    pass
+                else:
+                    raise RuntimeError("macOS could not start keep-awake")
+                wake()  # Once only; no activity loop or phone heartbeat.
+            except Exception:
+                self._stop()
+                raise
+            return True
+
+    def _stop(self):
+        process = self.process
+        if process is None:
+            return
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        else:
+            process.wait()
+        self.process = None
+
+    def close(self):
+        with self.lock:
+            self._stop()
+
+
+keep_awake = KeepAwake()
+atexit.register(keep_awake.close)
+
+
 # ---- wake and unlock ----------------------------------------------------
 
 UNLOCK_KEY_FILE = os.path.join(HOME, "unlock-key")
@@ -873,7 +934,7 @@ def status():
     volume, muted = read_volume()
     return {"name": computer_name(), "volume": volume, "muted": muted, "brightness": brightness.read(),
             "keys": keys.allowed(), "pointer": True, "keyboard": True, "gestures": True, "bluetooth": bluetooth.read(),
-            "wake": True, "locked": screen_locked(), "unlock": unlock.ready()}
+            "wake": True, "locked": screen_locked(), "unlock": unlock.ready(), "keepAwake": keep_awake.active()}
 
 
 ACTIONS = {
@@ -955,6 +1016,13 @@ class Handler(BaseHTTPRequestHandler):
                 data = parse[1](json.loads(self.rfile.read(length)))
             except (ValueError, OSError):
                 return self.reply(400, {"ok": False, "error": "invalid input"})
+        if self.path in ("/keep-awake/on", "/keep-awake/off"):
+            try:
+                active = keep_awake.set(self.path == "/keep-awake/on")
+                return self.reply(200, {"keepAwake": active})
+            except Exception as error:
+                print(f"keep-awake failed: {error}", file=sys.stderr, flush=True)
+                return self.reply(500, {"ok": False, "error": "keep-awake failed"})
         if self.path in ("/wake", "/unlock", "/unlock/register"):
             # These wait on the Mac, so they stay outside the shared lock; nothing sent here is logged.
             try:
@@ -1046,7 +1114,11 @@ def main():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.code = code
     print(f"Mac Remote helper listening on port {PORT}", flush=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        keep_awake.close()
+        server.server_close()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import { AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, TextInpu
 import { GestureDetector, useCompetingGestures, useExclusiveGestures, useLongPressGesture, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { KeepAwakeButton } from "@/components/KeepAwakeButton";
 import { SpeedSlider } from "@/components/SpeedSlider";
 import { Text } from "@/components/ui/Text";
 import { WakeButton } from "@/components/WakeButton";
@@ -44,6 +45,8 @@ export default function TouchpadScreen() {
   // False on an older Mac helper, which cannot scroll or take three-finger swipes.
   const [canScroll, setCanScroll] = useState(true);
   const [lockState, setLockState] = useState<{ locked?: boolean | null; unlock?: boolean } | null>(null);
+  const [keepAwake, setKeepAwake] = useState<boolean | undefined>(undefined);
+  const awakeRevision = useRef(0);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
@@ -105,10 +108,12 @@ export default function TouchpadScreen() {
     const check = async () => {
       if (checking) return;
       checking = true;
+      const revision = awakeRevision.current;
       try {
         const status = await getStatus(pairing);
         if (alive) {
           setName(status.name);
+          if (revision === awakeRevision.current) setKeepAwake(status.keepAwake);
           setCanType(!!status.keyboard);
           setCanScroll(!!status.gestures);
           setLockState({ locked: status.locked, unlock: status.unlock });
@@ -216,12 +221,13 @@ export default function TouchpadScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} className="flex-1 bg-background" style={{ flex: 1, paddingTop: insets.top + space.inset, paddingBottom: insets.bottom + space.margin, paddingHorizontal: space.margin }}>
-      <View className="flex-row items-center gap-item">
+      <View className="flex-row items-center gap-stack">
         <Pressable accessibilityRole="button" accessibilityLabel="Back to remote" onPress={() => router.canGoBack() ? router.back() : router.replace("/")} className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary">
           <SymbolView {...symbolProps("chevron.left", { android: "arrow_back" })} size={24} tintColor={colors.foreground} />
         </Pressable>
         <Text className="flex-1 text-[22px] font-semibold text-foreground">Touchpad</Text>
         <WakeButton pairing={pairing} status={lockState} onDone={() => checkRef.current()} />
+        <KeepAwakeButton pairing={pairing} active={keepAwake} onChange={(next) => { awakeRevision.current++; setKeepAwake(next); }} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={typing ? "Hide keyboard" : "Type on your Mac"}

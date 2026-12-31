@@ -29,6 +29,8 @@ export type MacStatus = {
   locked?: boolean | null;
   /** Whether a phone is registered on the Mac for fingerprint unlock. */
   unlock?: boolean;
+  /** Whether Mac Remote is holding idle-system and display sleep prevention. Missing on older helpers. */
+  keepAwake?: boolean;
 };
 
 /** The phone's own volume buttons. */
@@ -103,4 +105,9 @@ export function predict(status: MacStatus, action: Action): MacStatus {
 export function litSegments(level: number): number {
   if (level <= 0) return 0;
   return Math.max(1, Math.min(SEGMENTS, Math.round((level / 100) * SEGMENTS)));
+}
+
+/** Explicit, idempotent intent: unknown helpers cannot be enabled optimistically. */
+export function keepAwakeAction(active: boolean | undefined): "keep-awake/on" | "keep-awake/off" | null {
+  return typeof active === "boolean" ? (active ? "keep-awake/off" : "keep-awake/on") : null;
 }

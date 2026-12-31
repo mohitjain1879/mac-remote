@@ -109,3 +109,33 @@ bash ~/Downloads/mac-remote-helper/uninstall.sh
   "unlock:" in `~/.mac-remote/helper.log` say what happened; the password is never written there.
 - A MacBook in deep sleep (lid closed, or long on battery) switches Wi-Fi off and cannot be reached.
 - Remove it with `bash ~/Downloads/mac-remote-helper/install.sh --forget-unlock`.
+
+## Keep the Mac and screen awake
+
+The coffee-cup icon immediately beside Wake/Unlock (on the main screen and touchpad) is **Keep-awake**.
+Tap once: it turns green and keeps both the Mac and its screen awake. Tap again to turn it off.
+If the display is already dark but the helper is reachable, enabling wakes it once. This does not
+unlock the Mac or bypass its password.
+
+The phone sends only one on/off command per tap. Mac Remote holds macOS's built-in
+`caffeinate -d -i` sleep-prevention request locally, with no repeated key presses, mouse movements,
+or keep-awake pings. It continues after you close the phone app or lose Wi-Fi. Normal status
+refreshes while the app is open do not maintain keep-awake.
+
+No additional permission or package is needed for keep-awake. Its own overhead is light, but an
+awake Mac and lit screen **will use more battery than a sleeping Mac**. Turn it off when not needed.
+It does not override closing the lid, manual sleep, shutdown, or low-battery protections.
+
+It starts **off** after restarting the helper or Mac. To stop it from the Mac if the phone is unavailable,
+restart just Mac Remote's helper in Terminal:
+
+```bash
+launchctl kickstart -k "gui/$(id -u)/app.macremote.helper"
+```
+
+Do not kill every `caffeinate` process: other apps may be using their own. Turning this feature off
+releases only Mac Remote's request, so another app can still prevent sleep. To inspect macOS's
+current sleep-prevention requests, run `pmset -g assertions`.
+
+Install the new helper and updated phone app to use the icon. An older helper shows an update
+message when tapped rather than claiming keep-awake is on.

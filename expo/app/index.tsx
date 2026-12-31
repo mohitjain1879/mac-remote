@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { KeepAwakeButton } from "@/components/KeepAwakeButton";
 import { Keycap } from "@/components/Keycap";
 import { LevelMeter } from "@/components/LevelMeter";
 import { PairForm } from "@/components/PairForm";
@@ -163,7 +164,7 @@ export default function RemoteScreen() {
           </View>
         ) : (
           <>
-            <View className="min-h-[44px] flex-row items-center gap-item">
+            <View className="min-h-[44px] flex-row flex-wrap items-center gap-stack">
               <View
                 className={cn(
                   "rounded-full",
@@ -171,7 +172,7 @@ export default function RemoteScreen() {
                 )}
                 style={{ width: 10, height: 10 }}
               />
-              <View className="flex-1">
+              <View className="min-w-[80px] flex-1">
                 <Text numberOfLines={1} className="text-[17px] font-semibold text-foreground">
                   {status?.name ?? pairing?.name ?? "Your Mac"}
                 </Text>
@@ -179,6 +180,42 @@ export default function RemoteScreen() {
                   {linkText[link]}
                 </Text>
               </View>
+              <View className="ml-auto flex-row items-center gap-stack">
+                <WakeButton pairing={pairing} status={status} onDone={() => pairing && run(pairing)} />
+                <KeepAwakeButton pairing={pairing} active={status?.keepAwake} onChange={(keepAwake) => { latest.current++; setStatus((current) => current ? { ...current, keepAwake } : current); }} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Open touchpad"
+                  onPress={() => router.push("/touchpad")}
+                  className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
+                >
+                  <SymbolView {...symbolProps("computermouse", { android: "touchpad_mouse" })} size={24} tintColor={colors.mutedForeground} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityLabel="Mac Bluetooth"
+                  accessibilityState={{ checked: status?.bluetooth === true }}
+                  aria-checked={status?.bluetooth === true}
+                  testID="bluetooth-toggle"
+                  onPress={() => press("bluetooth/toggle")}
+                  className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
+                >
+                  <SymbolView
+                    {...symbolProps("dot.radiowaves.left.and.right", { android: "bluetooth" })}
+                    size={24}
+                    tintColor={status?.bluetooth === true ? colors.bluetooth : colors.mutedForeground}
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Change Mac"
+                  onPress={() => setEditing(true)}
+                  className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
+                >
+                  <SymbolView {...symbolProps("gearshape")} size={24} tintColor={colors.mutedForeground} />
+                </Pressable>
+              </View>
+            </View>
               {problem ? (
                 <Pressable
                   accessibilityRole="button"
@@ -188,39 +225,6 @@ export default function RemoteScreen() {
                   <Text className="text-[15px] font-semibold text-foreground">Retry</Text>
                 </Pressable>
               ) : null}
-              <WakeButton pairing={pairing} status={status} onDone={() => pairing && run(pairing)} />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open touchpad"
-                onPress={() => router.push("/touchpad")}
-                className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
-              >
-                <SymbolView {...symbolProps("computermouse", { android: "touchpad_mouse" })} size={24} tintColor={colors.mutedForeground} />
-              </Pressable>
-              <Pressable
-                accessibilityRole="switch"
-                accessibilityLabel="Mac Bluetooth"
-                accessibilityState={{ checked: status?.bluetooth === true }}
-                aria-checked={status?.bluetooth === true}
-                testID="bluetooth-toggle"
-                onPress={() => press("bluetooth/toggle")}
-                className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
-              >
-                <SymbolView
-                  {...symbolProps("dot.radiowaves.left.and.right", { android: "bluetooth" })}
-                  size={24}
-                  tintColor={status?.bluetooth === true ? colors.bluetooth : colors.mutedForeground}
-                />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Change Mac"
-                onPress={() => setEditing(true)}
-                className="min-h-[44px] min-w-[44px] items-center justify-center rounded-control active:bg-secondary"
-              >
-                <SymbolView {...symbolProps("gearshape")} size={24} tintColor={colors.mutedForeground} />
-              </Pressable>
-            </View>
 
             {/* The figure takes whatever height the keys leave, so the whole remote fits one screen. */}
             <View
